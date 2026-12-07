@@ -1,0 +1,5 @@
+.env
+backend-php/.env
+frontend-panels-ts/node_modules/
+frontend-panels-ts/dist/
+.DS_Store
