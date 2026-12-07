@@ -1,0 +1,84 @@
+# Project Memory & Work History (`memory.md`)
+
+Chronological record of conversations, architectural decisions, bug fixes, and implemented features completed for **Campus Club E-Commerce (`EcomClubsMarketPlace`)** so any future coding agent has complete context.
+
+> **Repository:** `https://github.com/siddardha-2006/EcomClubsMarketPlace.git` (`main`)  
+> **Last Updated:** 2026-12-07
+
+---
+
+## 1. Phase 1 — Backend, Database, Admin Panels & Media Pipeline
+- **Initial Foundation:** Built the core PostgreSQL schema (`database/schema.sql`), PHP 8 REST API (`backend-php/`), and React + TypeScript + Tailwind admin panels (`frontend-panels-ts/`) with Maroon (`#800000`) & White styling, HS256 JWT authentication (`middleware/auth_guard.php`), Super Admin (`/super-admin`) and Club Admin (`/club-admin`) dashboards, and strict `club_id` isolation.
+- **3D UI Clarification:** Updated the codebase so "3D elements" meant lightweight pure CSS 3D UI accents (rotating 3D cube loader in `Loader3D.tsx`, 3D tilt/card depth in forms/cards) rather than `.glb`/Three.js 3D product models, removing `model_glb_url`.
+- **Zero-Cost Multi-Image Google Drive Pipeline:** Replaced cloud file storage with multi-image URL support (`thumbnail_url` + `image_urls` JSONB array, up to 10 images per product). Added Google Drive share link validation and normalization in `backend-php/services/ImageUrlHelper.php` and `frontend-panels-ts/src/utils/driveImage.ts`.
+- **Supabase PostgreSQL Connection:** Connected `backend-php/.env` to the live Supabase PostgreSQL pooler (`aws-0-ap-southeast-2.pooler.supabase.com:5432`) and applied `database/schema.sql` via `psql`.
+
+---
+
+## 2. Per-Club Dynamic Admin Themes
+- **Club Color Palettes (`clubTheme.ts`, `AuthContext.tsx`):** Updated the Club Admin panels so each club renders in its own tailored theme palette (e.g., Artisan Terracotta for Art & Crafts, Circuit Cobalt for Electronics, Atelier Plum for Fashion Design, plus keyword/hash palettes for newly created clubs) while keeping `/admin/login` and all `/super-admin/*` views strictly in Maroon & White (`#800000`).
+- **Tailwind CSS Variable Fix:** Initially theme names changed in state while CSS colors stayed maroon; fixed `tailwind.config.js` and `src/index.css` to drive `maroon`, `maroon-deep`, `maroon-tint`, and `surface` through RGB CSS custom properties (`--brand-primary`, `--brand-deep`, `--brand-tint`, `--brand-surface`) updated dynamically by `applyPanelTheme()`.
+- **Clean UI (No Theme Labels):** Removed visible theme name badges from the admin UI per user request so themes apply seamlessly without printing theme names.
+
+---
+
+## 3. Public Storefront (`/`) & Customer Accounts
+- **Monochrome Storefront Design:** Built the mobile-first black-and-white storefront (`#FFFFFF`, `#0A0A0A`, `#F7F7F7`) with `Cormorant Garamond` serif display headings and `Inter` sans typography, bottom tab navigation (`BottomTabNav.tsx`), smooth CSS transitions, `StorefrontHero.tsx`, `CatalogView.tsx`, `ClubsView.tsx`, `BagView.tsx`, and `ProductDetailModal.tsx`.
+- **Customer Auth & Hidden Admin Portal:**
+  - Extended `users.role` in `database/schema.sql` to include `'customer'` alongside `'super_admin'` and `'club_admin'`.
+  - Created `backend-php/api/auth/customer.php` (`register`, `login`, `GET`, `PATCH`) and storefront `AccountView.tsx` (`/login` & Account view).
+  - Removed all admin login links from the public Storefront (`/`) and moved the Admin Portal login cleanly to the unlinked `/admin/login` route (`App.tsx`).
+- **Super Admin Spotlight & Highlighted Controls:** Added `is_spotlight` and `is_highlighted` boolean columns on `products`, filter/toggle controls in `ProductService.php` and `AllProducts.tsx`, and wired Spotlight items into `StorefrontHero.tsx` and Highlighted items into the Home "Highlighted Drops" section.
+
+---
+
+## 4. Categories, Club Logos, User Avatars & Directory Controls
+- **Curated Categories & Subcategories:** Added `categories` table (`database/schema.sql`), `backend-php/api/admin/categories.php`, and `ManageCategories.tsx` seeded with:
+  1. `Arts and Portraits` (`Pencil Portraits`, `Charcoal Portrait`, `Pen Art`, `Pencil Carving`, `Fabric Paintings`, `Leaf Art`, `Threadart`, `Photo Embroidery`)
+  2. `Handmade Crafts` (`Pipe Cleaner Flowers`, `Crochet Flowers`, `Pipe Cleaner Keychains`, `Crochet Keychains`, `Tissue Arts`, `Embroidery Works`)
+  3. `Fashion & Accessories` (`Thread Bangles`, `Thread Earrings`, `Resin Bangles`, `Resin Pendants`, `Scrunchies and Bows`, `Crochet Phone Cases`, `Customised Phone Cases`)
+  4. `Cards & Paper` (`A3 Size Greeting Cards`, `A4 Size Greeting Cards`, `Polaroid Cards`, `Vintage Letters`)
+  5. `Decor & Keepsakes` (`Room Decor Items`, `A4 Size Customization Frames`, `Thread Frames`, `Memory Jars`, `Resin Art`)
+  6. `Others` (`Other`) + Super Admin ability to create/edit custom categories.
+  - Adjusted Storefront home spacing to be cleaner and more spacious.
+- **Logos, Profile Photos & Super Admin Users View:**
+  - Added `clubs.logo_url` and `users.avatar_url` in PostgreSQL.
+  - Created `backend-php/api/club/profile.php` so clubs can set/update their logo & description (`ClubProducts.tsx` + `Sidebar.tsx`), and allowed Super Admin to set club logos (`ManageClubs.tsx`).
+  - Allowed customers to add/update their profile photo (`AccountView.tsx` + `StorefrontHeader.tsx`).
+  - Created `backend-php/api/admin/users.php` and `ManageUsers.tsx` (`/super-admin/users`) so Super Admin can inspect both customers and club coordinators (and toggle active status).
+
+---
+
+## 5. Storefront Navigation, Multi-Filter Drawer & Performance Fixes
+- **Square 2-Per-Row Club Cards:** Created `ClubSquareCard.tsx` (`aspect-square`, 2 columns per row) showcasing club logos on both Home (`Storefront.tsx`) and Clubs (`ClubsView.tsx`).
+- **Multi-Category & Subcategory Filtering:** Upgraded Catalog filtering from single selection to multi-select categories and subcategories (`selectedCategorySlugs`, `selectedSubcategories`).
+- **Slide-Over Filter Side Panel:** Replaced horizontally scrollable filter pills with a **Filters** button opening a slide-over side drawer (`CatalogView.tsx`) that stages changes locally and applies them on clicking **Confirm** (`Apply Filters`).
+- **Local Latency Root Cause & Fixes:** Diagnosed slow local retrieval (`~430ms` network RTT per PostgreSQL query against Supabase `ap-southeast-2` Sydney + single-threaded PHP dev server serializing requests + repeated roundtrips):
+  - Consolidated `public/storefront.php`, `admin/clubs.php`, `admin/categories.php`, and `admin/users.php` into single SQL `json_build_object` / `json_agg` queries.
+  - Enabled `PDO::ATTR_PERSISTENT => true` in `db.php`.
+  - Enabled `PHP_CLI_SERVER_WORKERS=6` for local PHP dev server runs.
+  - Added `sessionStorage` stale-while-revalidate storefront caching (`STOREFRONT_CACHE_KEY`) in `Storefront.tsx`.
+
+---
+
+## 6. End-to-End Orders, "My Orders" & Club Fulfillment
+- **Database & API:**
+  - Added `orders` and `order_items` tables + `trg_orders_updated_at` in `database/schema.sql`.
+  - Created `backend-php/services/OrderService.php`, `backend-php/api/orders/customer.php` (stock-locked placement, multi-club order splitting, `placed`-status delivery preference editing), and `backend-php/api/club/orders.php` (club-scoped management, mandatory `delivery_tracking_url` validation when marking `outside_campus` orders as `shipped`, stock restoration on `cancelled`).
+- **Storefront & Club Admin UI:**
+  - Updated `BagView.tsx` with `in_campus` vs `outside_campus` checkout selection and order submission.
+  - Created `OrdersView.tsx` (**My Orders**) with separate 5-step In-Campus and Outside-Campus progress timelines, external courier tracking link buttons, and `placed`-status preference editing.
+  - Wired `orders` tab into `Storefront.tsx`, `BottomTabNav.tsx`, `StorefrontHeader.tsx`, and `AccountView.tsx`.
+  - Created `ClubOrders.tsx` (`/club-admin/orders`) and added **Club Orders** to `Sidebar.tsx` and `App.tsx`.
+- **Verification:** Verified `npm run build` (`exit 0`) and ran a full live E2E Python API test against `http://localhost:5173/api/` + Supabase (order creation, stock `5 -> 3`, customer `in_campus -> outside_campus` edit, `422` missing tracking URL guard on `shipped`, courier tracking retrieval, stock restoration `3 -> 5` on cancel, DB cleanup).
+
+---
+
+## 7. Cloud Hosting Prep & GitHub Push
+- **Hosting Split Decision:** Decided on **Render** (`backend-php/` via Docker) + **two separate Vercel projects** (`frontend-panels-ts/` with `VITE_APP_MODE=storefront` and `VITE_APP_MODE=admin`) + **Supabase PostgreSQL**.
+- **Deployment Files Added:**
+  - `backend-php/Dockerfile` (`php:8.3-apache` + `pdo_pgsql`, `CGIPassAuth On` inside `<Directory /var/www/html>`, `SetEnvIf Authorization`, dynamic `$PORT` binding) + `backend-php/.dockerignore`.
+  - `backend-php/index.php` (added `200 OK` JSON root health check after Render returned Apache `403 Forbidden` on bare `/`).
+  - `frontend-panels-ts/vercel.json` (SPA rewrite `/(.*) -> /index.html`).
+  - `frontend-panels-ts/src/App.tsx` (`VITE_APP_MODE` support: `'all'`, `'storefront'`, `'admin'`).
+- **GitHub & Render Verification:** Authenticated `gh` as `siddardha-2006`, pushed `main` (`6fb8130`) to `https://github.com/siddardha-2006/EcomClubsMarketPlace.git`, and verified live Render deployment at `https://clubsmarketbackend.onrender.com` (`/api/public/storefront.php` `200 OK`, JWT `Authorization` passthrough verified).
