@@ -1,0 +1,9 @@
+{
+  "name": "Campus Clubs — Student Maker Storefront",
+  "short_name": "Campus Clubs",
+  "start_url": "/",
+  "display": "fullscreen",
+  "orientation": "portrait",
+  "background_color": "#0A0A0A",
+  "theme_color": "#0A0A0A"
+}

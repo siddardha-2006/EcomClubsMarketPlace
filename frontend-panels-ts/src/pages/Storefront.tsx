@@ -175,45 +175,62 @@ export const Storefront: React.FC<{ initialTab?: StorefrontTab }> = ({
     setActiveTab(initialTab);
   }, [initialTab]);
 
-  // Attempt fullscreen directly on open/reload and immediately on first interaction when blocked
+  // Attempt fullscreen on open/reload and automatically on first real tap/click in mobile/desktop views
   useEffect(() => {
-    const doc = document as FullscreenDocument;
     const el = document.documentElement as FullscreenElement;
     const supported = Boolean(
-      (doc.fullscreenEnabled || doc.webkitFullscreenEnabled) &&
-        (typeof el.requestFullscreen === 'function' ||
-          typeof el.webkitRequestFullscreen === 'function')
+      typeof el.requestFullscreen === 'function' ||
+        typeof el.webkitRequestFullscreen === 'function'
     );
 
     if (!supported) return;
 
-    let handledFirstGesture = false;
+    let completedThisLoad = Boolean(getFullscreenElement());
 
     const removeGestureListeners = () => {
-      window.removeEventListener('click', handleFirstGesture, true);
-      window.removeEventListener('touchend', handleFirstGesture, true);
-      window.removeEventListener('keydown', handleFirstGesture, true);
+      window.removeEventListener('click', handleFirstTap, true);
+      window.removeEventListener('keydown', handleFirstTap, true);
     };
 
-    const handleFirstGesture = () => {
-      if (handledFirstGesture) return;
-      handledFirstGesture = true;
-      removeGestureListeners();
-      if (!getFullscreenElement()) {
-        void enterFullscreenSafely();
+    const syncFullscreenState = () => {
+      if (getFullscreenElement()) {
+        completedThisLoad = true;
+        removeGestureListeners();
       }
     };
 
+    const handleFirstTap = () => {
+      if (completedThisLoad || getFullscreenElement()) {
+        completedThisLoad = true;
+        removeGestureListeners();
+        return;
+      }
+      void enterFullscreenSafely().then((entered) => {
+        if (entered) {
+          completedThisLoad = true;
+          removeGestureListeners();
+        }
+      });
+    };
+
+    document.addEventListener('fullscreenchange', syncFullscreenState);
+    document.addEventListener('webkitfullscreenchange', syncFullscreenState);
+
     void enterFullscreenSafely().then((entered) => {
-      if (!entered && !handledFirstGesture && !getFullscreenElement()) {
-        window.addEventListener('click', handleFirstGesture, { capture: true, passive: true });
-        window.addEventListener('touchend', handleFirstGesture, { capture: true, passive: true });
-        window.addEventListener('keydown', handleFirstGesture, { capture: true, passive: true });
+      if (entered) {
+        completedThisLoad = true;
+        return;
+      }
+      if (!completedThisLoad && !getFullscreenElement()) {
+        window.addEventListener('click', handleFirstTap, { capture: true, passive: true });
+        window.addEventListener('keydown', handleFirstTap, { capture: true, passive: true });
       }
     });
 
     return () => {
       removeGestureListeners();
+      document.removeEventListener('fullscreenchange', syncFullscreenState);
+      document.removeEventListener('webkitfullscreenchange', syncFullscreenState);
     };
   }, []);
 
