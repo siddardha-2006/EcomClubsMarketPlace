@@ -145,7 +145,10 @@ export const ProductTable: React.FC<ProductTableProps> = ({
                     </td>
 
                     <td className="px-4 py-3 font-medium text-charcoal whitespace-nowrap">
-                      ${product.price.toFixed(2)}
+                      ₹{product.price.toLocaleString('en-IN', {
+                        minimumFractionDigits: 2,
+                        maximumFractionDigits: 2,
+                      })}
                     </td>
 
                     <td className="px-4 py-3 whitespace-nowrap">
@@ -256,7 +259,12 @@ export const ProductTable: React.FC<ProductTableProps> = ({
               <div>
                 <h3 className="text-sm font-semibold text-charcoal">{previewProduct.title}</h3>
                 <p className="text-xs text-muted-slate">
-                  {previewProduct.club_name} · ${previewProduct.price.toFixed(2)} · Image{' '}
+                  {previewProduct.club_name} · ₹
+                  {previewProduct.price.toLocaleString('en-IN', {
+                    minimumFractionDigits: 2,
+                    maximumFractionDigits: 2,
+                  })}{' '}
+                  · Image{' '}
                   {galleryIndex + 1} of {galleryImages.length}
                 </p>
               </div>

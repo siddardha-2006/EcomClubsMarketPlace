@@ -8,7 +8,11 @@ export interface BagItem {
 }
 
 export function formatCurrency(amount: number): string {
-  return `$${Number.isFinite(amount) ? amount.toFixed(2) : '0.00'}`;
+  const safe = Number.isFinite(amount) ? amount : 0;
+  return `₹${safe.toLocaleString('en-IN', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
 }
 
 export function getProductImages(product: Product): string[] {

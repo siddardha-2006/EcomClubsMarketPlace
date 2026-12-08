@@ -384,7 +384,7 @@ export const ProductModal: React.FC<ProductModalProps> = ({
               <div className="grid grid-cols-3 gap-3">
                 <div>
                   <label className="block text-xs font-semibold uppercase tracking-wide text-charcoal mb-1.5">
-                    Price ($)
+                    Price (₹)
                   </label>
                   <input
                     type="number"
