@@ -10,8 +10,8 @@ $method = strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET');
 
 match ($method) {
     'GET' => listCustomerOrders($pdo, (string) $auth['user_id']),
-    'POST' => placeCustomerOrders($pdo, (string) $auth['user_id']),
-    'PATCH' => updateCustomerDeliveryDetails($pdo, (string) $auth['user_id']),
+    'POST' => placeCustomerOrders($pdo, $auth),
+    'PATCH' => updateCustomerDeliveryDetails($pdo, $auth),
     default => jsonError("Method {$method} is not allowed.", 405),
 };
 
@@ -21,8 +21,9 @@ function listCustomerOrders(PDO $pdo, string $userId): never
     jsonResponse(true, ['orders' => $orders]);
 }
 
-function placeCustomerOrders(PDO $pdo, string $userId): never
+function placeCustomerOrders(PDO $pdo, array $auth): never
 {
+    $userId = (string) $auth['user_id'];
     $input = readJsonBody();
     $itemsInput = $input['items'] ?? null;
 
@@ -40,16 +41,12 @@ function placeCustomerOrders(PDO $pdo, string $userId): never
     }
 
     $shippingAddress = trim((string) ($input['shipping_address'] ?? ''));
-    $contactPhone = trim((string) ($input['contact_phone'] ?? ''));
+    $rawPhone = trim((string) ($input['contact_phone'] ?? ($auth['phone'] ?? '')));
+    $contactPhone = normalizeMobileNumber($rawPhone);
     $campusPickupNote = trim((string) ($input['campus_pickup_note'] ?? ''));
 
-    if ($deliveryType === 'outside_campus') {
-        if ($shippingAddress === '' || strlen($shippingAddress) < 6) {
-            jsonError('Please enter your full shipping address for outside-campus delivery.', 422);
-        }
-        if ($contactPhone === '' || strlen($contactPhone) < 7) {
-            jsonError('Please enter a valid contact phone number for outside-campus delivery.', 422);
-        }
+    if ($contactPhone === null) {
+        jsonError('A valid 10-digit mobile number is mandatory for calling during delivery.', 422);
     }
 
     // Aggregate quantities by product_id
@@ -196,8 +193,9 @@ function placeCustomerOrders(PDO $pdo, string $userId): never
     jsonResponse(true, ['orders' => $createdOrders], 'Order placed successfully.', 201);
 }
 
-function updateCustomerDeliveryDetails(PDO $pdo, string $userId): never
+function updateCustomerDeliveryDetails(PDO $pdo, array $auth): never
 {
+    $userId = (string) $auth['user_id'];
     $input = readJsonBody();
     $orderId = trim((string) ($input['id'] ?? ''));
 
@@ -234,20 +232,16 @@ function updateCustomerDeliveryDetails(PDO $pdo, string $userId): never
     $shippingAddress = array_key_exists('shipping_address', $input)
         ? trim((string) $input['shipping_address'])
         : (string) $existing['shipping_address'];
-    $contactPhone = array_key_exists('contact_phone', $input)
+    $rawPhone = array_key_exists('contact_phone', $input)
         ? trim((string) $input['contact_phone'])
-        : (string) $existing['contact_phone'];
+        : (string) ($existing['contact_phone'] ?: ($auth['phone'] ?? ''));
+    $contactPhone = normalizeMobileNumber($rawPhone);
     $campusPickupNote = array_key_exists('campus_pickup_note', $input)
         ? trim((string) $input['campus_pickup_note'])
         : (string) $existing['campus_pickup_note'];
 
-    if ($deliveryType === 'outside_campus') {
-        if ($shippingAddress === '' || strlen($shippingAddress) < 6) {
-            jsonError('Shipping address is required for outside-campus delivery.', 422);
-        }
-        if ($contactPhone === '' || strlen($contactPhone) < 7) {
-            jsonError('Contact phone number is required for outside-campus delivery.', 422);
-        }
+    if ($contactPhone === null) {
+        jsonError('A valid 10-digit mobile number is mandatory for calling during delivery.', 422);
     }
 
     $updateStmt = $pdo->prepare(

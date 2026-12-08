@@ -102,6 +102,14 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
       return;
     }
 
+    const digits = editPhone.replace(/\D+/g, '');
+    if (digits.length < 10 || digits.length > 15) {
+      setEditError(
+        'A valid 10-digit mobile number is mandatory for calling during delivery.'
+      );
+      return;
+    }
+
     setSavingEdit(true);
     try {
       const res = await updateCustomerOrderDelivery({
@@ -451,7 +459,9 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                               type="tel"
                               value={editPhone}
                               onChange={(e) => setEditPhone(e.target.value)}
-                              placeholder="Contact phone (optional)"
+                              placeholder="Mobile number * (for delivery calls)"
+                              required
+                              minLength={10}
                               className="border border-[#0A0A0A]/20 px-3 py-2 text-xs text-[#0A0A0A] focus:border-[#0A0A0A] focus:outline-none"
                             />
                           </div>

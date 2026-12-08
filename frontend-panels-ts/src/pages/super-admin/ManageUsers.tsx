@@ -199,6 +199,11 @@ export const ManageUsers: React.FC = () => {
                               <p className="text-xs text-muted-slate truncate max-w-[240px]">
                                 {u.email}
                               </p>
+                              {u.phone && (
+                                <p className="text-[11px] text-muted-slate/80 tabular-nums">
+                                  {u.phone}
+                                </p>
+                              )}
                             </div>
                           </div>
                         </td>

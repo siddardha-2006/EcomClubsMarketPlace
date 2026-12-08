@@ -123,6 +123,30 @@ function isValidUuid(?string $value): bool
 }
 
 /**
+ * Normalizes a mobile number string to 10-15 digits (stripping leading +91 / 0 for 10-digit numbers).
+ */
+function normalizeMobileNumber(?string $raw): ?string
+{
+    if ($raw === null) {
+        return null;
+    }
+    $digits = preg_replace('/\D+/', '', trim($raw));
+    if (!is_string($digits) || $digits === '') {
+        return null;
+    }
+    if (strlen($digits) === 12 && str_starts_with($digits, '91')) {
+        $digits = substr($digits, 2);
+    } elseif (strlen($digits) === 11 && str_starts_with($digits, '0')) {
+        $digits = substr($digits, 1);
+    }
+    $len = strlen($digits);
+    if ($len < 10 || $len > 15) {
+        return null;
+    }
+    return $digits;
+}
+
+/**
  * Validates JWT, verifies active user & club state in PostgreSQL, and enforces roles.
  *
  * @param string[]|null $allowedRoles
@@ -144,7 +168,7 @@ function requireAuth(?array $allowedRoles = null): array
 
     $pdo = getDbConnection();
     $stmt = $pdo->prepare(
-        'SELECT u.id, u.full_name, u.email, u.role, u.club_id, u.avatar_url, u.is_active AS user_active,
+        'SELECT u.id, u.full_name, u.email, u.phone, u.role, u.club_id, u.avatar_url, u.is_active AS user_active,
                 c.name AS club_name, c.slug AS club_slug, c.logo_url AS club_logo_url, c.is_active AS club_active
          FROM users u
          LEFT JOIN clubs c ON c.id = u.club_id
@@ -174,6 +198,7 @@ function requireAuth(?array $allowedRoles = null): array
     return [
         'user_id' => (string) $user['id'],
         'email' => (string) $user['email'],
+        'phone' => $user['phone'] !== null ? (string) $user['phone'] : null,
         'full_name' => (string) $user['full_name'],
         'role' => (string) $user['role'],
         'avatar_url' => $user['avatar_url'] !== null ? (string) $user['avatar_url'] : null,

@@ -1,5 +1,15 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowRight, Camera, ClipboardList, LogOut, ShoppingBag, Trash2, User as UserIcon } from 'lucide-react';
+import {
+  ArrowRight,
+  Camera,
+  ClipboardList,
+  Eye,
+  EyeOff,
+  LogOut,
+  ShoppingBag,
+  Trash2,
+  User as UserIcon,
+} from 'lucide-react';
 import {
   customerLoginRequest,
   customerRegisterRequest,
@@ -36,7 +46,10 @@ export const AccountView: React.FC<AccountViewProps> = ({
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
+  const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [avatarUrlInput, setAvatarUrlInput] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -44,6 +57,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
   // Profile editor state (when signed in)
   const [editingProfile, setEditingProfile] = useState(false);
   const [editName, setEditName] = useState('');
+  const [editPhone, setEditPhone] = useState('');
   const [editAvatarUrl, setEditAvatarUrl] = useState('');
   const [profileError, setProfileError] = useState<string | null>(null);
   const [savingProfile, setSavingProfile] = useState(false);
@@ -52,6 +66,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
   useEffect(() => {
     if (customerUser) {
       setEditName(customerUser.full_name);
+      setEditPhone(customerUser.phone ?? '');
       setEditAvatarUrl(customerUser.avatar_url ?? '');
       setAvatarBroken(false);
       setProfileError(null);
@@ -61,13 +76,25 @@ export const AccountView: React.FC<AccountViewProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+
+    if (mode === 'register') {
+      const digits = phone.replace(/\D+/g, '');
+      if (digits.length < 10 || digits.length > 15) {
+        setError('Please enter a valid 10-digit mobile number.');
+        return;
+      }
+    } else if (!identifier.trim()) {
+      setError('Please enter your email address or mobile number.');
+      return;
+    }
+
     setSubmitting(true);
 
     try {
       const res =
         mode === 'register'
-          ? await customerRegisterRequest(fullName.trim(), email.trim(), password)
-          : await customerLoginRequest(email.trim(), password);
+          ? await customerRegisterRequest(fullName.trim(), email.trim(), phone.trim(), password)
+          : await customerLoginRequest(identifier.trim(), password);
 
       let finalUser = res.user;
       if (mode === 'register' && avatarUrlInput.trim()) {
@@ -83,6 +110,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
 
       onAuthSuccess(res.token, finalUser);
       setPassword('');
+      setShowPassword(false);
       setAvatarUrlInput('');
     } catch (err) {
       setError(
@@ -102,6 +130,14 @@ export const AccountView: React.FC<AccountViewProps> = ({
       return;
     }
 
+    if (editPhone.trim()) {
+      const digits = editPhone.replace(/\D+/g, '');
+      if (digits.length < 10 || digits.length > 15) {
+        setProfileError('Please enter a valid 10-digit mobile number.');
+        return;
+      }
+    }
+
     let normalizedAvatar: string | null = null;
     if (editAvatarUrl.trim()) {
       const check = normalizeImageUrl(editAvatarUrl.trim());
@@ -116,6 +152,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
     try {
       const res = await updateCustomerProfile({
         full_name: editName.trim(),
+        ...(editPhone.trim() ? { phone: editPhone.trim() } : {}),
         avatar_url: normalizedAvatar,
       });
       onProfileUpdated(res.user);
@@ -201,6 +238,9 @@ export const AccountView: React.FC<AccountViewProps> = ({
                     {customerUser.full_name}
                   </p>
                   <p className="text-xs text-[#525252]">{customerUser.email}</p>
+                  {customerUser.phone && (
+                    <p className="text-xs text-[#525252] tabular-nums">{customerUser.phone}</p>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
@@ -263,6 +303,24 @@ export const AccountView: React.FC<AccountViewProps> = ({
                         required
                         minLength={2}
                         maxLength={120}
+                        className="w-full border border-[#0A0A0A]/[0.18] bg-[#FFFFFF] px-3 py-2 text-xs text-[#0A0A0A] focus:border-[#0A0A0A] focus:outline-none"
+                      />
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="profile-phone"
+                        className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.08em] text-[#525252]"
+                      >
+                        Mobile Number (For Delivery Calls)
+                      </label>
+                      <input
+                        id="profile-phone"
+                        type="tel"
+                        value={editPhone}
+                        onChange={(e) => setEditPhone(e.target.value)}
+                        placeholder="10-digit mobile number"
+                        minLength={10}
                         className="w-full border border-[#0A0A0A]/[0.18] bg-[#FFFFFF] px-3 py-2 text-xs text-[#0A0A0A] focus:border-[#0A0A0A] focus:outline-none"
                       />
                     </div>
@@ -408,46 +466,87 @@ export const AccountView: React.FC<AccountViewProps> = ({
                 </div>
               )}
 
-              {mode === 'register' && (
+              {mode === 'register' ? (
+                <>
+                  <div>
+                    <label
+                      htmlFor="customer-full-name"
+                      className="mb-1.5 block text-[10px] font-semibold uppercase tracking-[0.08em] text-[#525252]"
+                    >
+                      Full Name *
+                    </label>
+                    <input
+                      id="customer-full-name"
+                      type="text"
+                      value={fullName}
+                      onChange={(e) => setFullName(e.target.value)}
+                      placeholder="Alex Rivera"
+                      required
+                      minLength={2}
+                      maxLength={120}
+                      className="w-full border border-[#0A0A0A]/[0.18] bg-[#FFFFFF] px-3 py-2.5 text-sm text-[#0A0A0A] placeholder:text-[#737373] focus:border-[#0A0A0A] focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="customer-email"
+                      className="mb-1.5 block text-[10px] font-semibold uppercase tracking-[0.08em] text-[#525252]"
+                    >
+                      Campus Email *
+                    </label>
+                    <input
+                      id="customer-email"
+                      type="email"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="student@campus.edu"
+                      autoComplete="email"
+                      required
+                      className="w-full border border-[#0A0A0A]/[0.18] bg-[#FFFFFF] px-3 py-2.5 text-sm text-[#0A0A0A] placeholder:text-[#737373] focus:border-[#0A0A0A] focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="customer-phone"
+                      className="mb-1.5 block text-[10px] font-semibold uppercase tracking-[0.08em] text-[#525252]"
+                    >
+                      Mobile Number * (For Login &amp; Delivery Calls)
+                    </label>
+                    <input
+                      id="customer-phone"
+                      type="tel"
+                      value={phone}
+                      onChange={(e) => setPhone(e.target.value)}
+                      placeholder="10-digit mobile number"
+                      autoComplete="tel"
+                      required
+                      minLength={10}
+                      className="w-full border border-[#0A0A0A]/[0.18] bg-[#FFFFFF] px-3 py-2.5 text-sm text-[#0A0A0A] placeholder:text-[#737373] focus:border-[#0A0A0A] focus:outline-none"
+                    />
+                  </div>
+                </>
+              ) : (
                 <div>
                   <label
-                    htmlFor="customer-full-name"
+                    htmlFor="customer-identifier"
                     className="mb-1.5 block text-[10px] font-semibold uppercase tracking-[0.08em] text-[#525252]"
                   >
-                    Full Name
+                    Email or Mobile Number
                   </label>
                   <input
-                    id="customer-full-name"
+                    id="customer-identifier"
                     type="text"
-                    value={fullName}
-                    onChange={(e) => setFullName(e.target.value)}
-                    placeholder="Alex Rivera"
+                    value={identifier}
+                    onChange={(e) => setIdentifier(e.target.value)}
+                    placeholder="student@campus.edu or 9876543210"
+                    autoComplete="username"
                     required
-                    minLength={2}
-                    maxLength={120}
                     className="w-full border border-[#0A0A0A]/[0.18] bg-[#FFFFFF] px-3 py-2.5 text-sm text-[#0A0A0A] placeholder:text-[#737373] focus:border-[#0A0A0A] focus:outline-none"
                   />
                 </div>
               )}
-
-              <div>
-                <label
-                  htmlFor="customer-email"
-                  className="mb-1.5 block text-[10px] font-semibold uppercase tracking-[0.08em] text-[#525252]"
-                >
-                  Campus Email
-                </label>
-                <input
-                  id="customer-email"
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="student@campus.edu"
-                  autoComplete="email"
-                  required
-                  className="w-full border border-[#0A0A0A]/[0.18] bg-[#FFFFFF] px-3 py-2.5 text-sm text-[#0A0A0A] placeholder:text-[#737373] focus:border-[#0A0A0A] focus:outline-none"
-                />
-              </div>
 
               <div>
                 <label
@@ -456,17 +555,31 @@ export const AccountView: React.FC<AccountViewProps> = ({
                 >
                   Password
                 </label>
-                <input
-                  id="customer-password"
-                  type="password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder={mode === 'register' ? 'Minimum 6 characters' : 'Enter your password'}
-                  autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
-                  required
-                  minLength={mode === 'register' ? 6 : 1}
-                  className="w-full border border-[#0A0A0A]/[0.18] bg-[#FFFFFF] px-3 py-2.5 text-sm text-[#0A0A0A] placeholder:text-[#737373] focus:border-[#0A0A0A] focus:outline-none"
-                />
+                <div className="relative">
+                  <input
+                    id="customer-password"
+                    type={showPassword ? 'text' : 'password'}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder={mode === 'register' ? 'Minimum 6 characters' : 'Enter your password'}
+                    autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
+                    required
+                    minLength={mode === 'register' ? 6 : 1}
+                    className="w-full border border-[#0A0A0A]/[0.18] bg-[#FFFFFF] py-2.5 pl-3 pr-10 text-sm text-[#0A0A0A] placeholder:text-[#737373] focus:border-[#0A0A0A] focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#525252] hover:text-[#0A0A0A]"
+                  >
+                    {showPassword ? (
+                      <EyeOff className="h-4 w-4" aria-hidden="true" />
+                    ) : (
+                      <Eye className="h-4 w-4" aria-hidden="true" />
+                    )}
+                  </button>
+                </div>
               </div>
 
               {mode === 'register' && (

@@ -35,48 +35,73 @@ if ($action === 'update_profile') {
 
 handleCustomerLogin($input);
 
+function formatCustomerPayload(array $row): array
+{
+    return [
+        'user_id' => (string) $row['id'],
+        'email' => (string) $row['email'],
+        'phone' => isset($row['phone']) && $row['phone'] !== null ? (string) $row['phone'] : null,
+        'full_name' => (string) $row['full_name'],
+        'role' => 'customer',
+        'avatar_url' => $row['avatar_url'] !== null ? (string) $row['avatar_url'] : null,
+        'club_id' => null,
+        'club_name' => null,
+        'club_slug' => null,
+        'club_logo_url' => null,
+    ];
+}
+
 function handleCustomerLogin(array $input): never
 {
-    $email = strtolower(trim((string) ($input['email'] ?? '')));
+    $rawIdentifier = trim((string) ($input['identifier'] ?? $input['email'] ?? $input['phone'] ?? ''));
     $password = (string) ($input['password'] ?? '');
 
-    if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
-        jsonError('Please enter a valid email address.', 422);
+    if ($rawIdentifier === '') {
+        jsonError('Please enter your email address or mobile number.', 422);
     }
     if ($password === '') {
         jsonError('Password is required.', 422);
     }
 
     $pdo = getDbConnection();
-    $stmt = $pdo->prepare(
-        'SELECT id, full_name, email, password_hash, role, club_id, avatar_url, is_active
-         FROM users
-         WHERE LOWER(email) = :email AND role = \'customer\'
-         LIMIT 1'
-    );
-    $stmt->execute([':email' => $email]);
+
+    if (str_contains($rawIdentifier, '@')) {
+        $email = strtolower($rawIdentifier);
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            jsonError('Please enter a valid email address.', 422);
+        }
+        $stmt = $pdo->prepare(
+            'SELECT id, full_name, email, phone, password_hash, role, club_id, avatar_url, is_active
+             FROM users
+             WHERE LOWER(email) = :identifier AND role = \'customer\'
+             LIMIT 1'
+        );
+        $stmt->execute([':identifier' => $email]);
+    } else {
+        $normalizedPhone = normalizeMobileNumber($rawIdentifier);
+        if ($normalizedPhone === null) {
+            jsonError('Please enter a valid email address or 10-digit mobile number.', 422);
+        }
+        $stmt = $pdo->prepare(
+            'SELECT id, full_name, email, phone, password_hash, role, club_id, avatar_url, is_active
+             FROM users
+             WHERE phone = :identifier AND role = \'customer\'
+             LIMIT 1'
+        );
+        $stmt->execute([':identifier' => $normalizedPhone]);
+    }
+
     $user = $stmt->fetch();
 
     if (!$user || !password_verify($password, (string) $user['password_hash'])) {
-        jsonError('Invalid email or password.', 401);
+        jsonError('Invalid email/mobile number or password.', 401);
     }
 
     if (!$user['is_active']) {
         jsonError('Your account is inactive. Please contact support.', 403);
     }
 
-    $userPayload = [
-        'user_id' => (string) $user['id'],
-        'email' => (string) $user['email'],
-        'full_name' => (string) $user['full_name'],
-        'role' => 'customer',
-        'avatar_url' => $user['avatar_url'] !== null ? (string) $user['avatar_url'] : null,
-        'club_id' => null,
-        'club_name' => null,
-        'club_slug' => null,
-        'club_logo_url' => null,
-    ];
-
+    $userPayload = formatCustomerPayload($user);
     $token = generateJwt($userPayload);
 
     jsonResponse(true, [
@@ -89,6 +114,8 @@ function handleCustomerRegister(array $input): never
 {
     $fullName = trim((string) ($input['full_name'] ?? ''));
     $email = strtolower(trim((string) ($input['email'] ?? '')));
+    $rawPhone = trim((string) ($input['phone'] ?? ''));
+    $normalizedPhone = normalizeMobileNumber($rawPhone);
     $password = (string) ($input['password'] ?? '');
     $rawAvatar = trim((string) ($input['avatar_url'] ?? ''));
     $avatarUrl = $rawAvatar !== '' ? normalizeExternalImageUrl($rawAvatar) : null;
@@ -99,44 +126,43 @@ function handleCustomerRegister(array $input): never
     if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
         jsonError('Please enter a valid email address.', 422);
     }
+    if ($normalizedPhone === null) {
+        jsonError('Please enter a valid 10-digit mobile number.', 422);
+    }
     if (strlen($password) < 6) {
         jsonError('Password must be at least 6 characters.', 422);
     }
 
     $pdo = getDbConnection();
-    $dupCheck = $pdo->prepare('SELECT id FROM users WHERE LOWER(email) = :email LIMIT 1');
-    $dupCheck->execute([':email' => $email]);
-    if ($dupCheck->fetch()) {
+    $dupEmail = $pdo->prepare('SELECT id FROM users WHERE LOWER(email) = :email LIMIT 1');
+    $dupEmail->execute([':email' => $email]);
+    if ($dupEmail->fetch()) {
         jsonError('An account with this email already exists.', 409);
+    }
+
+    $dupPhone = $pdo->prepare('SELECT id FROM users WHERE phone = :phone LIMIT 1');
+    $dupPhone->execute([':phone' => $normalizedPhone]);
+    if ($dupPhone->fetch()) {
+        jsonError('An account with this mobile number already exists.', 409);
     }
 
     $passwordHash = password_hash($password, PASSWORD_BCRYPT, ['cost' => 10]);
 
     $stmt = $pdo->prepare(
-        'INSERT INTO users (full_name, email, password_hash, role, club_id, avatar_url, is_active)
-         VALUES (:full_name, :email, :password_hash, \'customer\', NULL, :avatar_url, TRUE)
-         RETURNING id, full_name, email, avatar_url'
+        'INSERT INTO users (full_name, email, phone, password_hash, role, club_id, avatar_url, is_active)
+         VALUES (:full_name, :email, :phone, :password_hash, \'customer\', NULL, :avatar_url, TRUE)
+         RETURNING id, full_name, email, phone, avatar_url'
     );
     $stmt->execute([
         ':full_name' => $fullName,
         ':email' => $email,
+        ':phone' => $normalizedPhone,
         ':password_hash' => $passwordHash,
         ':avatar_url' => $avatarUrl,
     ]);
     $created = $stmt->fetch();
 
-    $userPayload = [
-        'user_id' => (string) $created['id'],
-        'email' => (string) $created['email'],
-        'full_name' => (string) $created['full_name'],
-        'role' => 'customer',
-        'avatar_url' => $created['avatar_url'] !== null ? (string) $created['avatar_url'] : null,
-        'club_id' => null,
-        'club_name' => null,
-        'club_slug' => null,
-        'club_logo_url' => null,
-    ];
-
+    $userPayload = formatCustomerPayload($created);
     $token = generateJwt($userPayload);
 
     jsonResponse(true, [
@@ -157,6 +183,20 @@ function handleUpdateProfile(array $auth, array $input): never
         jsonError('Full name must be between 2 and 120 characters.', 422);
     }
 
+    $phone = $auth['phone'] ?? null;
+    if (array_key_exists('phone', $input)) {
+        $normalizedPhone = normalizeMobileNumber((string) ($input['phone'] ?? ''));
+        if ($normalizedPhone === null) {
+            jsonError('Please enter a valid 10-digit mobile number.', 422);
+        }
+        $dupPhone = $pdo->prepare('SELECT id FROM users WHERE phone = :phone AND id <> :id LIMIT 1');
+        $dupPhone->execute([':phone' => $normalizedPhone, ':id' => $auth['user_id']]);
+        if ($dupPhone->fetch()) {
+            jsonError('Another account is already using this mobile number.', 409);
+        }
+        $phone = $normalizedPhone;
+    }
+
     $avatarUrl = $auth['avatar_url'] ?? null;
     if (array_key_exists('avatar_url', $input)) {
         $rawAvatar = trim((string) ($input['avatar_url'] ?? ''));
@@ -165,12 +205,13 @@ function handleUpdateProfile(array $auth, array $input): never
 
     $stmt = $pdo->prepare(
         'UPDATE users
-         SET full_name = :full_name, avatar_url = :avatar_url
+         SET full_name = :full_name, phone = :phone, avatar_url = :avatar_url
          WHERE id = :id AND role = \'customer\'
-         RETURNING id, full_name, email, avatar_url'
+         RETURNING id, full_name, email, phone, avatar_url'
     );
     $stmt->execute([
         ':full_name' => $fullName,
+        ':phone' => $phone,
         ':avatar_url' => $avatarUrl,
         ':id' => $auth['user_id'],
     ]);
@@ -181,16 +222,6 @@ function handleUpdateProfile(array $auth, array $input): never
     }
 
     jsonResponse(true, [
-        'user' => [
-            'user_id' => (string) $updated['id'],
-            'email' => (string) $updated['email'],
-            'full_name' => (string) $updated['full_name'],
-            'role' => 'customer',
-            'avatar_url' => $updated['avatar_url'] !== null ? (string) $updated['avatar_url'] : null,
-            'club_id' => null,
-            'club_name' => null,
-            'club_slug' => null,
-            'club_logo_url' => null,
-        ],
+        'user' => formatCustomerPayload($updated),
     ], 'Profile updated successfully.');
 }

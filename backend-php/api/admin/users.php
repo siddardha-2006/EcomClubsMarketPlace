@@ -30,7 +30,7 @@ function listUsers(PDO $pdo): never
 
     if (!empty($_GET['search'])) {
         $search = '%' . trim((string) $_GET['search']) . '%';
-        $conditions[] = '(u.full_name ILIKE :search OR u.email ILIKE :search OR COALESCE(c.name, \'\') ILIKE :search)';
+        $conditions[] = '(u.full_name ILIKE :search OR u.email ILIKE :search OR COALESCE(u.phone, \'\') ILIKE :search OR COALESCE(c.name, \'\') ILIKE :search)';
         $params[':search'] = $search;
     }
 
@@ -44,6 +44,7 @@ function listUsers(PDO $pdo): never
                 SELECT u.id::text AS id,
                        u.full_name,
                        u.email,
+                       u.phone,
                        u.role,
                        u.club_id::text AS club_id,
                        c.name AS club_name,

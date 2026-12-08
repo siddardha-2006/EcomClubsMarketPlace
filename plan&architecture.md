@@ -91,7 +91,7 @@ EcomClubs/
 ## 3. Database Schema (`database/schema.sql`)
 
 - **`clubs`**: `id` (UUID PK), `name` (unique), `slug` (unique), `description`, `logo_url`, `is_active`, timestamps.
-- **`users`**: `id` (UUID PK), `full_name`, `email` (unique), `password_hash` (`crypt(..., gen_salt('bf', 10))` / `password_hash`), `role` (`super_admin | club_admin | customer`), `club_id` (FK `clubs` — required iff `club_admin`), `avatar_url`, `is_active`, timestamps.
+- **`users`**: `id` (UUID PK), `full_name`, `email` (unique), `phone` (`VARCHAR(20) NULL`, partial unique index `idx_users_phone_unique` on normalized 10–15 digit numbers), `password_hash` (`crypt(..., gen_salt('bf', 10))` / `password_hash`), `role` (`super_admin | club_admin | customer`), `club_id` (FK `clubs` — required iff `club_admin`), `avatar_url`, `is_active`, timestamps.
 - **`categories`**: `id` (UUID PK), `name` (unique), `slug` (unique), `subcategories` (`JSONB` array), `is_active`, `sort_order`, timestamps.
 - **`products`**: `id` (UUID PK), `club_id` (FK `clubs` cascade), `category_id` (FK `categories` set null), `subcategory`, `title`, `slug` (unique per `club_id`), `description`, `price` (`>= 0`), `stock_quantity` (`>= 0`), `status` (`draft | published | archived`), `thumbnail_url`, `image_urls` (`JSONB`), `is_spotlight`, `is_highlighted`, `created_by` (FK `users`), timestamps.
 - **`orders`**: `id` (UUID PK), `order_number` (`CC-XXXXXX` unique), `user_id` (FK `users` cascade), `club_id` (FK `clubs` cascade), `delivery_type` (`in_campus | outside_campus`), `status` (`placed | confirmed | preparing | ready_for_pickup | shipped | completed | cancelled`), `total_amount`, `shipping_address`, `contact_phone`, `campus_pickup_note`, `delivery_tracking_url`, `courier_name`, `club_notes`, timestamps.
@@ -107,7 +107,7 @@ EcomClubs/
 | `/` (`index.php`) | `GET` | Public | Root health & service JSON |
 | `/api/public/storefront.php` | `GET` | Public | Single-query active clubs, categories, and published products |
 | `/api/auth/login.php` | `POST`, `GET` | Public (`POST`), Admin (`GET`) | Super Admin / Club Admin login & session verify |
-| `/api/auth/customer.php` | `POST`, `GET`, `PATCH` | Public (`POST` register/login), `customer` (`GET`/`PATCH`) | Customer account auth & profile/avatar update |
+| `/api/auth/customer.php` | `POST`, `GET`, `PATCH` | Public (`POST` register/login), `customer` (`GET`/`PATCH`) | Customer account auth (Email or Mobile + password, mandatory unique `phone` on sign-up) & profile/`phone`/`avatar_url` update |
 | `/api/orders/customer.php` | `GET`, `POST`, `PATCH` | `customer` | List own orders, stock-locked checkout (split per club), adjust `placed` delivery details |
 | `/api/club/profile.php` | `GET`, `PATCH` | `club_admin` | View & update own club `logo_url` and `description` |
 | `/api/club/products.php` | `GET`, `POST`, `PUT`, `DELETE` | `club_admin` | Club-scoped product CRUD via `ProductService` |

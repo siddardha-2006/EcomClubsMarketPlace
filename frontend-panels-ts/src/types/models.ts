@@ -58,6 +58,7 @@ export interface PlaceOrderPayload {
 export interface User {
   user_id: string;
   email: string;
+  phone?: string | null;
   full_name: string;
   role: UserRole;
   avatar_url?: string | null;
@@ -71,6 +72,7 @@ export interface AdminUserRecord {
   id: string;
   full_name: string;
   email: string;
+  phone?: string | null;
   role: UserRole;
   club_id: string | null;
   club_name: string | null;

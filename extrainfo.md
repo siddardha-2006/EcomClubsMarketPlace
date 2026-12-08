@@ -68,10 +68,11 @@ Important operational facts, non-obvious invariants, and gotchas for coding agen
    - Standard browsers block `requestFullscreen()` on open/reload before any user gesture; `Storefront.tsx` retries on genuine `click`/`keydown` events until entered once per visit, and `manifest.webmanifest` (`display: fullscreen`) provides true fullscreen for installed mobile Home Screen launches.
    - Keep `.sf-sticky-header`, `.sf-sticky-catalog-bar`, and `.sf-bottom-nav` tied to `--sf-fs-top`/`--sf-fs-side`/`--sf-fs-bottom` so fullscreen padding frames all 4 sides cleanly.
 
-6. **Database Latency (`ap-southeast-2` ~430ms RTT):**
+6. **Database Latency (`ap-southeast-2` ~430ms RTT) & Connection Pooling:**
    - Remote Supabase queries have noticeable network roundtrip time from India/US local dev.
    - Keep reads consolidated in single PostgreSQL `json_build_object` / `json_agg` queries (like `public/storefront.php`, `admin/clubs.php`, `admin/users.php`, `admin/categories.php`) rather than issuing multiple sequential roundtrips.
-   - If you ever switch Supabase from Session Pooler (`5432`) to Transaction Pooler (`6543`), check `PDO::ATTR_EMULATE_PREPARES` & `PDO::ATTR_PERSISTENT` in `backend-php/config/db.php` (PgBouncer transaction mode requires `ATTR_EMULATE_PREPARES => true` and prefers non-persistent serverless connections).
+   - `backend-php/config/db.php` sets `PDO::ATTR_PERSISTENT` via `DB_PERSISTENT` env (defaulting to `false`) because Supabase Session Pooler (`5432`) caps concurrent slots (`pool_size: 15`) and persistent multi-worker PHP/Render connections can trigger `EMAXCONNSESSION`.
+   - If you ever switch Supabase from Session Pooler (`5432`) to Transaction Pooler (`6543`), ensure `PDO::ATTR_EMULATE_PREPARES => true` and keep `DB_PERSISTENT=false`.
 
 7. **Order Status, Tracking & Delivery Restrictions:**
    - Valid statuses: `placed`, `confirmed`, `preparing`, `ready_for_pickup`, `shipped`, `completed`, `cancelled`.

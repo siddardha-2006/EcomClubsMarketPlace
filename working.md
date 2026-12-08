@@ -9,7 +9,7 @@ The frontend maintains **two isolated auth sessions** in `localStorage` so signi
 
 | Session Type | Storage Keys (`apiClient.ts`) | Endpoint | Guard Helper (`auth_guard.php`) |
 | :--- | :--- | :--- | :--- |
-| **Customer** | `campus_club_customer_jwt`, `campus_club_customer_user` | `/api/auth/customer.php` | `requireAuth(['customer'])` |
+| **Customer** | `campus_club_customer_jwt`, `campus_club_customer_user` | `/api/auth/customer.php` (Email or Mobile + password sign-in; mandatory unique `phone` on sign-up) | `requireAuth(['customer'])` |
 | **Admin (`super_admin` / `club_admin`)** | `campus_club_jwt`, `campus_club_user` | `/api/auth/login.php` | `requireAuth(['super_admin'])` / `requireAuth(['club_admin'])` |
 
 - Tokens are **HS256 JWTs** signed with `JWT_SECRET` (default TTL `JWT_TTL_SECONDS=86400`), carrying `{ user_id, role, club_id, iat, exp }`.
@@ -60,7 +60,8 @@ Defined in `frontend-panels-ts/src/utils/clubTheme.ts`, `frontend-panels-ts/tail
 
 ## 5. End-to-End Order & Tracking Flow
 1. **Checkout (`BagView.tsx` → `Storefront.tsx` → `POST /api/orders/customer.php`):**
-   - Customer selects `in_campus` (with `contact_phone` & optional `campus_pickup_note`). Selecting `outside_campus` displays `"Out of campus deliveries are currently not available"` and disables checkout; `POST /api/orders/customer.php` also rejects `outside_campus` with HTTP `422`.
+   - Customer selects `in_campus` with mandatory `contact_phone` (pre-filled from customer's registered `phone` and normalized to 10–15 digits for calling during delivery) & optional `campus_pickup_note`. Selecting `outside_campus` displays `"Out of campus deliveries are currently not available"` and disables checkout; `POST /api/orders/customer.php` also rejects `outside_campus` with HTTP `422`.
+   - Password fields across Customer Auth (`AccountView.tsx`), Admin Login (`Login.tsx`), and Club Coordinator creation (`ManageClubs.tsx`) include `Eye`/`EyeOff` Show/Hide Password toggles.
    - Backend begins a DB transaction, locks requested `products` rows (`FOR UPDATE`), verifies `published`, `c.is_active`, and `stock_quantity >= quantity`, groups items by `club_id`, creates one `orders` row (`CC-XXXXXX`) + `order_items` per club, and decrements `products.stock_quantity`.
 2. **Customer Tracking & Adjustment (`OrdersView.tsx` → `PATCH /api/orders/customer.php`):**
    - Displays **My Orders** with a collapsible **Order Tracking** dropdown (`openTrackingIds`) revealing the 5-step progress tracker tailored to `delivery_type`:

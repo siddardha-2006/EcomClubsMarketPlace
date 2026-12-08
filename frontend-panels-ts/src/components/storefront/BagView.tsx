@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertCircle,
   ArrowRight,
@@ -48,9 +48,15 @@ export const BagView: React.FC<BagViewProps> = ({
 }) => {
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
   const [deliveryType, setDeliveryType] = useState<OrderDeliveryType>('in_campus');
-  const [contactPhone, setContactPhone] = useState('');
+  const [contactPhone, setContactPhone] = useState(() => customerUser?.phone ?? '');
   const [campusPickupNote, setCampusPickupNote] = useState('');
   const [localError, setLocalError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (customerUser?.phone && !contactPhone.trim()) {
+      setContactPhone(customerUser.phone);
+    }
+  }, [customerUser?.phone, contactPhone]);
 
   const totalItems = items.reduce((sum, item) => sum + item.quantity, 0);
   const subtotal = items.reduce((sum, item) => sum + item.product.price * item.quantity, 0);
@@ -72,6 +78,14 @@ export const BagView: React.FC<BagViewProps> = ({
     if (deliveryType === 'outside_campus') {
       setLocalError(
         'Out of campus deliveries are currently not available. Please choose In Campus pickup.'
+      );
+      return;
+    }
+
+    const digits = contactPhone.replace(/\D+/g, '');
+    if (digits.length < 10 || digits.length > 15) {
+      setLocalError(
+        'A valid 10-digit mobile number is mandatory so the club can call you during delivery.'
       );
       return;
     }
@@ -310,15 +324,20 @@ export const BagView: React.FC<BagViewProps> = ({
                     </div>
                     <div>
                       <label className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.08em] text-[#525252]">
-                        Phone Number (Optional)
+                        Mobile Number * (For Delivery Calls)
                       </label>
                       <input
                         type="tel"
                         value={contactPhone}
                         onChange={(e) => setContactPhone(e.target.value)}
-                        placeholder="For quick campus handover"
+                        placeholder="10-digit mobile number"
+                        required
+                        minLength={10}
                         className="w-full border border-[#0A0A0A]/[0.18] bg-[#FFFFFF] px-3 py-2 text-xs text-[#0A0A0A] focus:border-[#0A0A0A] focus:outline-none"
                       />
+                      <p className="mt-1 text-[10px] text-[#737373]">
+                        Mandatory — the fulfilling club uses this number to call during delivery.
+                      </p>
                     </div>
                   </div>
                 ) : (

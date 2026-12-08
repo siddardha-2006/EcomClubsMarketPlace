@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Building2, Edit3, Plus, Power, Search, X } from 'lucide-react';
+import { Building2, Edit3, Eye, EyeOff, Plus, Power, Search, X } from 'lucide-react';
 import { createClub, fetchClubsAndStats, updateClub } from '../../api/apiClient';
 import { Loader3D } from '../../components/common/Loader3D';
 import { AdminShell } from '../../components/layout/AdminShell';
@@ -31,6 +31,7 @@ export const ManageClubs: React.FC = () => {
   const [coordinatorName, setCoordinatorName] = useState('');
   const [coordinatorEmail, setCoordinatorEmail] = useState('');
   const [coordinatorPassword, setCoordinatorPassword] = useState('');
+  const [showCoordinatorPassword, setShowCoordinatorPassword] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
 
@@ -448,15 +449,29 @@ export const ManageClubs: React.FC = () => {
                     <label className="block text-xs font-semibold uppercase tracking-wide text-charcoal mb-1.5">
                       Temporary Password (Min 6 chars)
                     </label>
-                    <input
-                      type="password"
-                      value={coordinatorPassword}
-                      onChange={(e) => setCoordinatorPassword(e.target.value)}
-                      placeholder="Set coordinator password"
-                      required
-                      minLength={6}
-                      className="w-full rounded-lg border border-border-gray bg-white px-3 py-2 text-sm text-charcoal focus:border-maroon focus:outline-none focus:ring-2 focus:ring-maroon/20"
-                    />
+                    <div className="relative">
+                      <input
+                        type={showCoordinatorPassword ? 'text' : 'password'}
+                        value={coordinatorPassword}
+                        onChange={(e) => setCoordinatorPassword(e.target.value)}
+                        placeholder="Set coordinator password"
+                        required
+                        minLength={6}
+                        className="w-full rounded-lg border border-border-gray bg-white px-3 py-2 pr-10 text-sm text-charcoal focus:border-maroon focus:outline-none focus:ring-2 focus:ring-maroon/20"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowCoordinatorPassword((prev) => !prev)}
+                        aria-label={showCoordinatorPassword ? 'Hide password' : 'Show password'}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-muted-slate hover:text-charcoal"
+                      >
+                        {showCoordinatorPassword ? (
+                          <EyeOff className="h-4 w-4" />
+                        ) : (
+                          <Eye className="h-4 w-4" />
+                        )}
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>

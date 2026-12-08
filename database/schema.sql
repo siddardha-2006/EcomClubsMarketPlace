@@ -50,6 +50,7 @@ CREATE TABLE IF NOT EXISTS users (
     password_hash VARCHAR(255) NOT NULL,
     role          VARCHAR(20) NOT NULL CHECK (role IN ('super_admin', 'club_admin', 'customer')),
     club_id       UUID NULL REFERENCES clubs(id) ON DELETE SET NULL,
+    phone         VARCHAR(20) NULL,
     avatar_url    TEXT NULL,
     is_active     BOOLEAN NOT NULL DEFAULT TRUE,
     created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -60,7 +61,8 @@ CREATE TABLE IF NOT EXISTS users (
     )
 );
 
--- Idempotent migration for existing databases to support customer accounts & avatars
+-- Idempotent migration for existing databases to support customer accounts, mobile numbers & avatars
+ALTER TABLE users ADD COLUMN IF NOT EXISTS phone VARCHAR(20) NULL;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_url TEXT NULL;
 ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
 ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (role IN ('super_admin', 'club_admin', 'customer'));
@@ -71,6 +73,7 @@ ALTER TABLE users ADD CONSTRAINT chk_user_club_role CHECK (
 );
 
 CREATE INDEX IF NOT EXISTS idx_users_email ON users (email);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_phone_unique ON users (phone) WHERE phone IS NOT NULL AND phone <> '';
 CREATE INDEX IF NOT EXISTS idx_users_club_id ON users (club_id);
 CREATE INDEX IF NOT EXISTS idx_users_role ON users (role);
 

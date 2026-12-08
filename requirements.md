@@ -7,7 +7,8 @@ Consolidated functional, design, security, and operational requirements for **Ca
 ## 1. User Roles & Access Control
 1. **Customer (`customer` role)**
    - Can browse clubs, categories, products, and spotlight/highlighted drops without logging in.
-   - Can register/sign in on the Storefront (`/login` or Account tab), update their name and profile photo (`avatar_url`), manage a pickup/shopping bag, place orders, edit delivery details while an order is still in `placed` status, and track orders in **My Orders**.
+   - Must provide a unique, valid 10–15 digit mobile number (`phone`) alongside name, email, and password during customer registration; can sign in with **either Email or Mobile Number** + password, and all password fields include a Show/Hide password toggle.
+   - Can update their name, mobile number (`phone`), and profile photo (`avatar_url`), manage a pickup/shopping bag, place orders, edit delivery details while an order is still in `placed` status, and track orders in **My Orders**.
    - Must **never** see links to admin panels on the Storefront (`/`).
 2. **Club Admin / Coordinator (`club_admin` role)**
    - Must belong to exactly one club (`club_id IS NOT NULL`).
@@ -59,7 +60,7 @@ Consolidated functional, design, security, and operational requirements for **Ca
 - **Multi-Club Bag Splitting:** Placing an order with items from multiple clubs automatically groups items by `club_id` and creates one order per fulfilling club.
 - **Stock Integrity:** Order creation uses PostgreSQL row-level locking (`FOR UPDATE`) to ensure `status = 'published'` and `stock_quantity >= quantity`, decrementing stock atomically. Cancelling an order restores `stock_quantity`.
 - **Two Delivery Modes (`delivery_type`):**
-  1. **`in_campus`**: Active — 5-step campus timeline (`placed` → `confirmed` → `preparing` → `ready_for_pickup` → `completed`) with `campus_pickup_note` and `contact_phone`.
+  1. **`in_campus`**: Active — 5-step campus timeline (`placed` → `confirmed` → `preparing` → `ready_for_pickup` → `completed`) with mandatory `contact_phone` (pre-filled from signed-in profile `phone`, normalized 10–15 digits for delivery calls) and optional `campus_pickup_note`.
   2. **`outside_campus`**: **Currently restricted for new placements / preference switches** — selecting `Outside Campus` in `BagView` or `OrdersView` displays `"Out of campus deliveries are currently not available"` and disables submission (`customer.php` returns `422`). Historical `outside_campus` orders still render their 5-step courier timeline (`shipped` + `delivery_tracking_url`).
 - **Currency Formatting:** All Storefront and Admin monetary values display in Indian Rupees (`₹`, `en-IN` 2-decimal formatting).
 - **Customer Adjustment Window:** While an order is in `placed` status, the customer can update phone / pickup note for `in_campus` in **My Orders** (`outside_campus` currently restricted).

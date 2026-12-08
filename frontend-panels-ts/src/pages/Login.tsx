@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
-import { Lock, Mail, ShieldCheck, Sparkles, Store } from 'lucide-react';
+import { Eye, EyeOff, Lock, Mail, ShieldCheck, Sparkles, Store } from 'lucide-react';
 import { Loader3D } from '../components/common/Loader3D';
 import { useAuth } from '../context/AuthContext';
 
@@ -10,6 +10,7 @@ export const Login: React.FC = () => {
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -119,14 +120,22 @@ export const Login: React.FC = () => {
                   <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-slate" />
                   <input
                     id="login-password"
-                    type="password"
+                    type={showPassword ? 'text' : 'password'}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="Enter your password"
                     autoComplete="current-password"
                     required
-                    className="w-full rounded-lg border border-border-gray bg-white py-2.5 pl-10 pr-3 text-sm text-charcoal placeholder:text-muted-slate/70 focus:border-maroon focus:outline-none focus:ring-2 focus:ring-maroon/20"
+                    className="w-full rounded-lg border border-border-gray bg-white py-2.5 pl-10 pr-10 text-sm text-charcoal placeholder:text-muted-slate/70 focus:border-maroon focus:outline-none focus:ring-2 focus:ring-maroon/20"
                   />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-muted-slate hover:text-charcoal"
+                  >
+                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
                 </div>
               </div>
 

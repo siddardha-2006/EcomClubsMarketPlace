@@ -122,21 +122,22 @@ async function customerRequest<T>(path: string, options: RequestInit = {}, expli
   return payload.data as T;
 }
 
-export async function customerLoginRequest(email: string, password: string): Promise<LoginResponseData> {
+export async function customerLoginRequest(identifier: string, password: string): Promise<LoginResponseData> {
   return customerRequest<LoginResponseData>('/api/auth/customer.php', {
     method: 'POST',
-    body: JSON.stringify({ action: 'login', email, password }),
+    body: JSON.stringify({ action: 'login', identifier, password }),
   });
 }
 
 export async function customerRegisterRequest(
   fullName: string,
   email: string,
+  phone: string,
   password: string
 ): Promise<LoginResponseData> {
   return customerRequest<LoginResponseData>('/api/auth/customer.php', {
     method: 'POST',
-    body: JSON.stringify({ action: 'register', full_name: fullName, email, password }),
+    body: JSON.stringify({ action: 'register', full_name: fullName, email, phone, password }),
   });
 }
 
@@ -145,7 +146,7 @@ export async function fetchCurrentCustomer(token: string): Promise<{ user: User 
 }
 
 export async function updateCustomerProfile(
-  payload: { full_name?: string; avatar_url?: string | null },
+  payload: { full_name?: string; phone?: string; avatar_url?: string | null },
   token?: string | null
 ): Promise<{ user: User }> {
   return customerRequest<{ user: User }>(
