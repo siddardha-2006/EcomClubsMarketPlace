@@ -1,12 +1,14 @@
-import React from 'react';
-import { ClipboardList, Compass, Grid2X2, Home, ShoppingBag } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { ClipboardList, Compass, Grid2X2, Home, User as UserIcon } from 'lucide-react';
+import type { User } from '../../types/models';
+import { handleDriveImageError } from '../../utils/driveImage';
 import type { StorefrontTab } from './types';
 
 interface BottomTabNavProps {
   activeTab: StorefrontTab;
   onSelectTab: (tab: StorefrontTab) => void;
-  bagCount: number;
   ordersCount: number;
+  customerUser?: User | null;
 }
 
 const TABS: Array<{
@@ -17,16 +19,22 @@ const TABS: Array<{
   { id: 'home', label: 'Home', icon: Home },
   { id: 'catalog', label: 'Catalog', icon: Grid2X2 },
   { id: 'clubs', label: 'Clubs', icon: Compass },
-  { id: 'bag', label: 'Bag', icon: ShoppingBag },
   { id: 'orders', label: 'My Orders', icon: ClipboardList },
+  { id: 'account', label: 'Profile', icon: UserIcon },
 ];
 
 export const BottomTabNav: React.FC<BottomTabNavProps> = ({
   activeTab,
   onSelectTab,
-  bagCount,
   ordersCount,
+  customerUser,
 }) => {
+  const [avatarBroken, setAvatarBroken] = useState(false);
+
+  useEffect(() => {
+    setAvatarBroken(false);
+  }, [customerUser?.avatar_url]);
+
   return (
     <nav
       aria-label="Storefront navigation"
@@ -36,7 +44,9 @@ export const BottomTabNav: React.FC<BottomTabNavProps> = ({
         <div className="grid grid-cols-5 gap-1 px-1.5 py-1.5 md:py-0">
           {TABS.map(({ id, label, icon: Icon }) => {
             const isActive = activeTab === id;
-            const badgeCount = id === 'bag' ? bagCount : id === 'orders' ? ordersCount : 0;
+            const badgeCount = id === 'orders' ? ordersCount : 0;
+            const showAvatar =
+              id === 'account' && Boolean(customerUser?.avatar_url) && !avatarBroken;
 
             return (
               <button
@@ -44,6 +54,7 @@ export const BottomTabNav: React.FC<BottomTabNavProps> = ({
                 type="button"
                 onClick={() => onSelectTab(id)}
                 aria-current={isActive ? 'page' : undefined}
+                aria-label={id === 'account' ? 'Profile' : label}
                 className={`relative flex flex-col items-center justify-center gap-1 px-1 py-2 text-[9.5px] font-medium uppercase tracking-[0.05em] transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0A0A0A] md:flex-row md:gap-2 md:px-3.5 md:py-2.5 md:text-[11px] ${
                   isActive
                     ? 'bg-[#0A0A0A] text-[#FFFFFF]'
@@ -51,7 +62,29 @@ export const BottomTabNav: React.FC<BottomTabNavProps> = ({
                 }`}
               >
                 <span className="relative inline-flex items-center justify-center">
-                  <Icon className="h-4 w-4" aria-hidden="true" />
+                  {showAvatar ? (
+                    <img
+                      src={customerUser?.avatar_url ?? ''}
+                      alt={customerUser?.full_name ?? 'Profile'}
+                      referrerPolicy="no-referrer"
+                      onError={(e) => {
+                        const img = e.currentTarget;
+                        if (
+                          img.dataset.driveFallbackTried === '1' ||
+                          !img.src.includes('drive.google.com')
+                        ) {
+                          setAvatarBroken(true);
+                          return;
+                        }
+                        handleDriveImageError(e);
+                      }}
+                      className={`h-4 w-4 rounded-full object-cover ring-1 ${
+                        isActive ? 'ring-[#FFFFFF]' : 'ring-[#0A0A0A]/25'
+                      }`}
+                    />
+                  ) : (
+                    <Icon className="h-4 w-4" aria-hidden="true" />
+                  )}
                   {badgeCount > 0 && (
                     <span
                       className={`absolute -right-2.5 -top-1.5 inline-flex h-4 min-w-[16px] items-center justify-center px-1 text-[9px] font-semibold tabular-nums md:static md:ml-0.5 ${

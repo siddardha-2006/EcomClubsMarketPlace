@@ -1,7 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Check, PackageOpen, Search, SlidersHorizontal, X } from 'lucide-react';
+import { Check, Heart, PackageOpen, Search, SlidersHorizontal, X } from 'lucide-react';
 import type { Product, PublicCategory, PublicClub } from '../../types/models';
 import { ProductCard } from './ProductCard';
+
+export type CatalogSortOption = 'featured' | 'newest' | 'price_asc' | 'price_desc';
 
 interface CatalogFilters {
   clubSlug: string;
@@ -18,12 +20,18 @@ interface CatalogViewProps {
   selectedCategorySlugs: string[];
   selectedSubcategories: string[];
   searchQuery: string;
+  sortBy: CatalogSortOption;
+  wishlistOnly: boolean;
+  wishlistIds: string[];
   loading: boolean;
   error: string | null;
   bagQuantities: Record<string, number>;
   onApplyFilters: (filters: CatalogFilters) => void;
   onResetFilters: () => void;
   onSearchChange: (value: string) => void;
+  onSortChange: (sort: CatalogSortOption) => void;
+  onToggleWishlistOnly: () => void;
+  onToggleWishlist: (product: Product) => void;
   onInspectProduct: (product: Product) => void;
   onQuickAdd: (product: Product) => void;
   onRetry: () => void;
@@ -39,12 +47,18 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
   selectedCategorySlugs,
   selectedSubcategories,
   searchQuery,
+  sortBy,
+  wishlistOnly,
+  wishlistIds,
   loading,
   error,
   bagQuantities,
   onApplyFilters,
   onResetFilters,
   onSearchChange,
+  onSortChange,
+  onToggleWishlistOnly,
+  onToggleWishlist,
   onInspectProduct,
   onQuickAdd,
   onRetry,
@@ -84,7 +98,10 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
   }, [filterPanelOpen]);
 
   const activeFilterCount =
-    (selectedClubSlug ? 1 : 0) + selectedCategorySlugs.length + selectedSubcategories.length;
+    (selectedClubSlug ? 1 : 0) +
+    selectedCategorySlugs.length +
+    selectedSubcategories.length +
+    (wishlistOnly ? 1 : 0);
   const hasAnyFilter = activeFilterCount > 0 || searchQuery.trim() !== '';
 
   const draftSubcategoryOptions = useMemo(() => {
@@ -185,10 +202,10 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
         </p>
       </div>
 
-      {/* Clean Sticky Search + Filter Drawer Trigger Bar */}
-      <div className="sticky top-14 z-20 -mx-4 border-b border-[#0A0A0A]/[0.12] bg-[#FFFFFF]/95 px-4 py-3.5 backdrop-blur-md sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8">
-        <div className="flex items-center gap-2.5">
-          <div className="relative flex-1">
+      {/* Clean Sticky Search + Sort + Filter Drawer Trigger Bar */}
+      <div className="sticky top-14 z-20 -mx-4 border-b border-[#0A0A0A]/[0.12] bg-[#FFFFFF]/95 px-4 py-3 backdrop-blur-md sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative min-w-[160px] flex-1">
             <Search
               className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#737373]"
               aria-hidden="true"
@@ -215,8 +232,37 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
 
           <button
             type="button"
+            onClick={onToggleWishlistOnly}
+            aria-pressed={wishlistOnly}
+            className={`inline-flex shrink-0 items-center gap-1.5 border px-3 py-2.5 text-[10px] font-semibold uppercase tracking-[0.08em] transition-colors sm:text-[11px] ${
+              wishlistOnly
+                ? 'border-[#0A0A0A] bg-[#0A0A0A] text-[#FFFFFF]'
+                : 'border-[#0A0A0A]/[0.2] bg-[#FFFFFF] text-[#0A0A0A] hover:border-[#0A0A0A] hover:bg-[#F7F7F7]'
+            }`}
+          >
+            <Heart className={`h-3.5 w-3.5 ${wishlistOnly ? 'fill-current' : ''}`} aria-hidden="true" />
+            <span className="hidden sm:inline">Saved</span>
+            {wishlistIds.length > 0 && (
+              <span className="tabular-nums opacity-80">({wishlistIds.length})</span>
+            )}
+          </button>
+
+          <select
+            aria-label="Sort products"
+            value={sortBy}
+            onChange={(e) => onSortChange(e.target.value as CatalogSortOption)}
+            className="shrink-0 border border-[#0A0A0A]/[0.2] bg-[#FFFFFF] px-2.5 py-2.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-[#0A0A0A] focus:border-[#0A0A0A] focus:outline-none sm:px-3 sm:text-[11px]"
+          >
+            <option value="featured">Sort: Featured</option>
+            <option value="newest">Sort: Newest</option>
+            <option value="price_asc">Price: Low–High</option>
+            <option value="price_desc">Price: High–Low</option>
+          </select>
+
+          <button
+            type="button"
             onClick={openFilterPanel}
-            className={`inline-flex shrink-0 items-center gap-2 border px-4 py-2.5 text-[11px] font-semibold uppercase tracking-[0.08em] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0A0A0A] ${
+            className={`inline-flex shrink-0 items-center gap-1.5 border px-3.5 py-2.5 text-[10px] font-semibold uppercase tracking-[0.08em] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0A0A0A] sm:px-4 sm:text-[11px] ${
               activeFilterCount > 0
                 ? 'border-[#0A0A0A] bg-[#0A0A0A] text-[#FFFFFF]'
                 : 'border-[#0A0A0A]/[0.2] bg-[#FFFFFF] text-[#0A0A0A] hover:border-[#0A0A0A] hover:bg-[#F7F7F7]'
@@ -342,6 +388,8 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
               onInspect={onInspectProduct}
               onQuickAdd={(p) => onQuickAdd(p)}
               inBagQuantity={bagQuantities[product.id] ?? 0}
+              isWishlisted={wishlistIds.includes(product.id)}
+              onToggleWishlist={onToggleWishlist}
             />
           ))}
         </div>

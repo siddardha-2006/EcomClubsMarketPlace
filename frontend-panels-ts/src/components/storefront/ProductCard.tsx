@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ImageOff, Plus } from 'lucide-react';
+import { Heart, ImageOff, Plus } from 'lucide-react';
 import type { Product } from '../../types/models';
 import { handleDriveImageError } from '../../utils/driveImage';
 import { formatCurrency, getProductImages } from './types';
@@ -9,6 +9,8 @@ interface ProductCardProps {
   onInspect: (product: Product) => void;
   onQuickAdd: (product: Product) => void;
   inBagQuantity?: number;
+  isWishlisted?: boolean;
+  onToggleWishlist?: (product: Product) => void;
 }
 
 export const ProductCard: React.FC<ProductCardProps> = ({
@@ -16,6 +18,8 @@ export const ProductCard: React.FC<ProductCardProps> = ({
   onInspect,
   onQuickAdd,
   inBagQuantity = 0,
+  isWishlisted = false,
+  onToggleWishlist,
 }) => {
   const images = getProductImages(product);
   const coverImage = images[0] ?? '';
@@ -73,12 +77,35 @@ export const ProductCard: React.FC<ProductCardProps> = ({
           </span>
         )}
 
-        {/* Top-right gallery count */}
-        {images.length > 1 && (
-          <span className="pointer-events-none absolute right-2.5 top-2.5 border border-[#0A0A0A]/[0.14] bg-[#FFFFFF]/90 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-[0.08em] text-[#0A0A0A] tabular-nums">
-            {String(images.length).padStart(2, '0')} IMG
-          </span>
-        )}
+        {/* Top-right Wishlist Heart + Gallery Count */}
+        <div className="pointer-events-none absolute right-2 top-2 flex flex-col items-end gap-1.5">
+          {onToggleWishlist && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleWishlist(product);
+              }}
+              aria-label={isWishlisted ? `Remove ${product.title} from wishlist` : `Save ${product.title} to wishlist`}
+              aria-pressed={isWishlisted}
+              className={`pointer-events-auto inline-flex h-7 w-7 items-center justify-center border transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0A0A0A] ${
+                isWishlisted
+                  ? 'border-[#0A0A0A] bg-[#0A0A0A] text-[#FFFFFF]'
+                  : 'border-[#0A0A0A]/[0.14] bg-[#FFFFFF]/90 text-[#0A0A0A] hover:border-[#0A0A0A]'
+              }`}
+            >
+              <Heart
+                className={`h-3.5 w-3.5 ${isWishlisted ? 'fill-current' : ''}`}
+                aria-hidden="true"
+              />
+            </button>
+          )}
+          {images.length > 1 && (
+            <span className="border border-[#0A0A0A]/[0.14] bg-[#FFFFFF]/90 px-1.5 py-0.5 text-[9px] font-medium uppercase tracking-[0.08em] text-[#0A0A0A] tabular-nums">
+              {String(images.length).padStart(2, '0')} IMG
+            </span>
+          )}
+        </div>
 
         {/* Quick-add button */}
         <button
@@ -102,28 +129,28 @@ export const ProductCard: React.FC<ProductCardProps> = ({
         </button>
       </div>
 
-      {/* Quiet bottom metadata rows */}
+      {/* Compact Elan-inspired bottom metadata rows */}
       <button
         type="button"
         onClick={() => onInspect(product)}
-        className="flex flex-1 flex-col justify-between gap-2 p-3 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#0A0A0A]"
+        className="flex flex-1 flex-col justify-between gap-1.5 p-2.5 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#0A0A0A] sm:gap-2 sm:p-3"
       >
         <div>
-          <p className="text-[10px] font-medium uppercase tracking-[0.08em] text-[#737373] truncate">
+          <p className="truncate text-[9.5px] font-medium uppercase tracking-[0.08em] text-[#737373] sm:text-[10px]">
             {product.club_name}
             {product.category_name ? ` · ${product.category_name}` : ''}
           </p>
-          <h3 className="mt-1 line-clamp-2 text-sm font-medium leading-snug text-[#0A0A0A]">
+          <h3 className="mt-1 line-clamp-2 text-[13px] font-medium leading-[18px] text-[#0A0A0A] sm:text-sm">
             {product.title}
           </h3>
         </div>
 
         <div className="flex items-center justify-between border-t border-[#0A0A0A]/[0.08] pt-2">
-          <span className="text-xs font-semibold text-[#0A0A0A] tabular-nums">
+          <span className="text-[12px] font-semibold text-[#0A0A0A] tabular-nums sm:text-[13px]">
             {formatCurrency(product.price)}
           </span>
           <span className="font-serif text-xs italic text-[#525252] transition-transform duration-200 group-hover:translate-x-0.5">
-            Inspect →
+            View →
           </span>
         </div>
       </button>

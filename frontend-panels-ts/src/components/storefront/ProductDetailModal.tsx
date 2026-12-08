@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ChevronLeft, ChevronRight, ImageOff, Minus, Plus, ShoppingBag, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Heart, ImageOff, Minus, Plus, ShoppingBag, X } from 'lucide-react';
 import type { Product } from '../../types/models';
 import { handleDriveImageError } from '../../utils/driveImage';
 import { formatCurrency, getProductImages } from './types';
@@ -7,6 +7,8 @@ import { formatCurrency, getProductImages } from './types';
 interface ProductDetailModalProps {
   product: Product | null;
   inBagQuantity: number;
+  isWishlisted?: boolean;
+  onToggleWishlist?: (product: Product) => void;
   onClose: () => void;
   onAddToBag: (product: Product, quantity: number) => void;
 }
@@ -14,6 +16,8 @@ interface ProductDetailModalProps {
 export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
   product,
   inBagQuantity,
+  isWishlisted = false,
+  onToggleWishlist,
   onClose,
   onAddToBag,
 }) => {
@@ -279,7 +283,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
               </p>
             )}
 
-            <div className="flex items-stretch gap-3">
+            <div className="flex items-stretch gap-2.5">
               {/* Quantity Stepper */}
               <div className="flex items-center border border-[#0A0A0A]/[0.2]">
                 <button
@@ -291,7 +295,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                 >
                   <Minus className="h-3.5 w-3.5" />
                 </button>
-                <span className="min-w-[36px] text-center text-xs font-semibold text-[#0A0A0A] tabular-nums">
+                <span className="min-w-[34px] text-center text-xs font-semibold text-[#0A0A0A] tabular-nums">
                   {availableToAdd > 0 ? quantity : 0}
                 </span>
                 <button
@@ -309,7 +313,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                 type="button"
                 disabled={isOutOfStock || isAtBagLimit}
                 onClick={handleSubmitAdd}
-                className="flex flex-1 items-center justify-center gap-2 bg-[#0A0A0A] px-5 py-3 text-[11px] font-semibold uppercase tracking-[0.1em] text-[#FFFFFF] transition-colors hover:bg-[#262626] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0A0A0A] disabled:cursor-not-allowed disabled:bg-[#0A0A0A]/25"
+                className="flex flex-1 items-center justify-center gap-2 bg-[#0A0A0A] px-4 py-3 text-[11px] font-semibold uppercase tracking-[0.1em] text-[#FFFFFF] transition-colors hover:bg-[#262626] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0A0A0A] disabled:cursor-not-allowed disabled:bg-[#0A0A0A]/25"
               >
                 <ShoppingBag className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>
@@ -322,6 +326,25 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                     : `Add to Bag — ${formatCurrency(product.price * quantity)}`}
                 </span>
               </button>
+
+              {onToggleWishlist && (
+                <button
+                  type="button"
+                  onClick={() => onToggleWishlist(product)}
+                  aria-label={isWishlisted ? 'Remove from saved items' : 'Save to wishlist'}
+                  aria-pressed={isWishlisted}
+                  className={`inline-flex w-11 shrink-0 items-center justify-center border transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0A0A0A] ${
+                    isWishlisted
+                      ? 'border-[#0A0A0A] bg-[#0A0A0A] text-[#FFFFFF]'
+                      : 'border-[#0A0A0A]/[0.2] bg-[#FFFFFF] text-[#0A0A0A] hover:border-[#0A0A0A]'
+                  }`}
+                >
+                  <Heart
+                    className={`h-4 w-4 ${isWishlisted ? 'fill-current' : ''}`}
+                    aria-hidden="true"
+                  />
+                </button>
+              )}
             </div>
           </div>
         </div>

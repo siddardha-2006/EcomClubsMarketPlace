@@ -6,6 +6,7 @@ import { handleDriveImageError, normalizeImageUrl } from '../../utils/driveImage
 import { Loader3D } from '../common/Loader3D';
 
 const MAX_IMAGES = 10;
+const EMPTY_CLUBS: Club[] = [];
 
 interface ProductModalProps {
   isOpen: boolean;
@@ -21,7 +22,7 @@ interface ProductModalProps {
 export const ProductModal: React.FC<ProductModalProps> = ({
   isOpen,
   scope,
-  clubs = [],
+  clubs = EMPTY_CLUBS,
   categories: categoriesProp,
   defaultClubId = null,
   product = null,
@@ -106,7 +107,14 @@ export const ProductModal: React.FC<ProductModalProps> = ({
       setIsHighlighted(false);
       setImageUrls([]);
     }
-  }, [isOpen, product, defaultClubId, clubs, activeCategories]);
+    // Only reset form state when modal opens or the target product changes — never on background prop/array reference updates
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, product?.id]);
+
+  useEffect(() => {
+    if (!isOpen || clubId || scope !== 'admin' || clubs.length === 0) return;
+    setClubId(defaultClubId ?? clubs[0].id);
+  }, [isOpen, clubId, scope, defaultClubId, clubs]);
 
   useEffect(() => {
     if (!isOpen || categoryId || activeCategories.length === 0) return;

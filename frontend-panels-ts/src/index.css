@@ -136,6 +136,36 @@
   }
 }
 
+@keyframes sf-marquee-scroll {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+@keyframes sf-kenburns {
+  0% {
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+  50% {
+    transform: scale(1.07) translate3d(-1.5%, -1%, 0);
+  }
+  100% {
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+}
+
+@keyframes sf-slide-progress {
+  0% {
+    transform: scaleX(0);
+  }
+  100% {
+    transform: scaleX(1);
+  }
+}
+
 .sf-tab-enter {
   animation: sf-tab-enter 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
@@ -146,6 +176,28 @@
 
 .sf-drawer-enter {
   animation: sf-drawer-enter 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.sf-marquee-track {
+  display: flex;
+  width: max-content;
+  animation: sf-marquee-scroll 24s linear infinite;
+  will-change: transform;
+}
+
+.sf-marquee-wrapper:hover .sf-marquee-track,
+.sf-marquee-wrapper:active .sf-marquee-track {
+  animation-play-state: paused;
+}
+
+.sf-kenburns {
+  animation: sf-kenburns 9s ease-in-out infinite;
+  will-change: transform;
+}
+
+.sf-slide-progress {
+  transform-origin: left center;
+  animation: sf-slide-progress 2.6s linear infinite;
 }
 
 .sf-stage-grid {

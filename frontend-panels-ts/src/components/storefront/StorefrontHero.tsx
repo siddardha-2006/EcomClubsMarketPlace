@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ArrowRight, ChevronLeft, ChevronRight, ImageOff } from 'lucide-react';
 import type { Product } from '../../types/models';
 import { handleDriveImageError } from '../../utils/driveImage';
@@ -23,6 +23,23 @@ export const StorefrontHero: React.FC<StorefrontHeroProps> = ({
 }) => {
   const [activeIndex, setActiveIndex] = useState(0);
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
+  const [dragOffsetX, setDragOffsetX] = useState(0);
+  const [isDragging, setIsDragging] = useState(false);
+  const [isPaused, setIsPaused] = useState(false);
+
+  const gestureRef = useRef<{
+    active: boolean;
+    startX: number;
+    startY: number;
+    axisLocked: 'x' | 'y' | null;
+    didSwipe: boolean;
+  }>({
+    active: false,
+    startX: 0,
+    startY: 0,
+    axisLocked: null,
+    didSwipe: false,
+  });
 
   useEffect(() => {
     if (activeIndex >= featuredProducts.length) {
@@ -30,18 +47,16 @@ export const StorefrontHero: React.FC<StorefrontHeroProps> = ({
     }
   }, [featuredProducts.length, activeIndex]);
 
+  // Continuous auto-swipe across Spotlight items (resets cleanly on manual swipe)
   useEffect(() => {
-    if (featuredProducts.length <= 1) return;
-    const timer = window.setInterval(() => {
+    if (featuredProducts.length <= 1 || isPaused || isDragging) return;
+    const timer = window.setTimeout(() => {
       setActiveIndex((prev) => (prev + 1) % featuredProducts.length);
-    }, 5500);
-    return () => window.clearInterval(timer);
-  }, [featuredProducts.length]);
+    }, 2600);
+    return () => window.clearTimeout(timer);
+  }, [featuredProducts.length, activeIndex, isPaused, isDragging]);
 
   const activeProduct = featuredProducts[activeIndex] ?? null;
-  const activeImages = activeProduct ? getProductImages(activeProduct) : [];
-  const activeCover = activeImages[0] ?? '';
-  const isCoverBroken = activeProduct ? Boolean(brokenImages[activeProduct.id]) : false;
 
   const handlePrev = () => {
     if (featuredProducts.length <= 1) return;
@@ -53,6 +68,55 @@ export const StorefrontHero: React.FC<StorefrontHeroProps> = ({
     setActiveIndex((prev) => (prev + 1) % featuredProducts.length);
   };
 
+  const beginSwipe = (clientX: number, clientY: number) => {
+    if (featuredProducts.length <= 1) return;
+    gestureRef.current = {
+      active: true,
+      startX: clientX,
+      startY: clientY,
+      axisLocked: null,
+      didSwipe: false,
+    };
+    setIsDragging(true);
+    setDragOffsetX(0);
+  };
+
+  const moveSwipe = (clientX: number, clientY: number) => {
+    const g = gestureRef.current;
+    if (!g.active) return;
+    const dx = clientX - g.startX;
+    const dy = clientY - g.startY;
+
+    if (!g.axisLocked) {
+      if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
+      g.axisLocked = Math.abs(dx) >= Math.abs(dy) ? 'x' : 'y';
+    }
+
+    if (g.axisLocked === 'x') {
+      if (Math.abs(dx) > 10) g.didSwipe = true;
+      setDragOffsetX(dx);
+    }
+  };
+
+  const endSwipe = () => {
+    const g = gestureRef.current;
+    if (!g.active) return;
+    g.active = false;
+    setIsDragging(false);
+
+    if (g.axisLocked === 'x' && Math.abs(dragOffsetX) > 40) {
+      if (dragOffsetX < 0) {
+        handleNext();
+      } else {
+        handlePrev();
+      }
+    }
+    setDragOffsetX(0);
+    window.setTimeout(() => {
+      gestureRef.current.didSwipe = false;
+    }, 60);
+  };
+
   const handleSpotlightError = (productId: string, e: React.SyntheticEvent<HTMLImageElement>) => {
     const img = e.currentTarget;
     if (img.dataset.driveFallbackTried === '1' || !img.src.includes('drive.google.com')) {
@@ -62,23 +126,184 @@ export const StorefrontHero: React.FC<StorefrontHeroProps> = ({
     handleDriveImageError(e);
   };
 
+  const trackTransform = isDragging
+    ? `translate3d(calc(-${activeIndex * 100}% + ${dragOffsetX}px), 0, 0)`
+    : `translate3d(-${activeIndex * 100}%, 0, 0)`;
+
   return (
     <section
       aria-label="Campus Clubs Editorial Showcase"
       className="border-b border-[#0A0A0A]/[0.12] bg-[#FFFFFF]"
     >
-      <div className="mx-auto grid max-w-7xl grid-cols-1 lg:grid-cols-12">
+      {/* MOBILE FIRST HERO — Continuous Auto-Swipe + Live Touch Swipe */}
+      <div className="lg:hidden">
+        <div
+          className="relative aspect-[4/5] max-h-[500px] w-full touch-pan-y overflow-hidden bg-[#0A0A0A] text-[#FFFFFF] select-none"
+          onTouchStart={(e) => beginSwipe(e.touches[0].clientX, e.touches[0].clientY)}
+          onTouchMove={(e) => moveSwipe(e.touches[0].clientX, e.touches[0].clientY)}
+          onTouchEnd={endSwipe}
+          onTouchCancel={endSwipe}
+        >
+          {featuredProducts.length > 0 ? (
+            <div
+              className={`flex h-full w-full ${
+                isDragging ? 'transition-none' : 'transition-transform duration-700 ease-out'
+              }`}
+              style={{ transform: trackTransform }}
+            >
+              {featuredProducts.map((product) => {
+                const imgs = getProductImages(product);
+                const cover = imgs[0] ?? '';
+                const isBroken = Boolean(brokenImages[product.id]);
+
+                return (
+                  <div key={product.id} className="relative h-full w-full shrink-0 overflow-hidden">
+                    {cover && !isBroken ? (
+                      <img
+                        src={cover}
+                        alt={product.title}
+                        draggable={false}
+                        referrerPolicy="no-referrer"
+                        onError={(e) => handleSpotlightError(product.id, e)}
+                        className="sf-kenburns h-full w-full object-cover opacity-80"
+                      />
+                    ) : (
+                      <div className="sf-stage-grid h-full w-full bg-[#0A0A0A]" />
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="sf-stage-grid h-full w-full bg-[#0A0A0A]" />
+          )}
+
+          {/* Editorial dark gradient scrim for legibility */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0A0A0A] via-[#0A0A0A]/55 to-[#0A0A0A]/25"
+          />
+
+          {/* Top Bar inside Mobile Hero */}
+          <div className="absolute inset-x-0 top-0 z-10 flex items-center justify-between px-4 pt-4">
+            <span className="border border-[#FFFFFF]/25 bg-[#0A0A0A]/65 px-2.5 py-1 text-[10px] font-medium uppercase tracking-[0.12em] text-[#FFFFFF] backdrop-blur-sm">
+              Spotlight · {clubCount} {clubCount === 1 ? 'Club' : 'Clubs'}
+            </span>
+            {featuredProducts.length > 1 && (
+              <div className="flex items-center gap-1 border border-[#FFFFFF]/25 bg-[#0A0A0A]/65 backdrop-blur-sm">
+                <button
+                  type="button"
+                  onClick={handlePrev}
+                  aria-label="Previous spotlight"
+                  className="p-1.5 text-[#FFFFFF]"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                </button>
+                <span className="px-1 text-[10px] tabular-nums text-[#FFFFFF]/85">
+                  {activeIndex + 1}/{featuredProducts.length}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleNext}
+                  aria-label="Next spotlight"
+                  className="p-1.5 text-[#FFFFFF]"
+                >
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Bottom Content Overlay */}
+          <div className="absolute inset-x-0 bottom-0 z-10 p-5">
+            {activeProduct ? (
+              <div className="mb-3 inline-flex items-center gap-2 border border-[#FFFFFF]/25 bg-[#0A0A0A]/70 px-2.5 py-1 text-[10px] uppercase tracking-[0.08em] text-[#FFFFFF]/90 backdrop-blur-sm">
+                <span className="max-w-[160px] truncate">{activeProduct.title}</span>
+                <span>•</span>
+                <span className="font-semibold tabular-nums">
+                  {formatCurrency(activeProduct.price)}
+                </span>
+              </div>
+            ) : null}
+
+            <h1 className="text-3xl font-semibold uppercase leading-[1.04] tracking-[-0.02em] text-[#FFFFFF]">
+              CAMPUS CLUBS{' '}
+              <span className="font-serif font-normal italic lowercase tracking-normal text-[#FFFFFF]/90">
+                edition
+              </span>
+            </h1>
+
+            <p className="mt-2 line-clamp-2 max-w-md text-xs leading-relaxed text-[#FFFFFF]/80">
+              Handcrafted creations by student clubs — reserve pieces for free campus pickup or
+              tracked courier delivery.
+            </p>
+
+            <div className="mt-4 flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={onBrowseCatalog}
+                className="inline-flex items-center gap-2 bg-[#FFFFFF] px-4 py-2.5 text-[10px] font-semibold uppercase tracking-[0.1em] text-[#0A0A0A]"
+              >
+                <span>Shop All Drops</span>
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+
+              {activeProduct ? (
+                <button
+                  type="button"
+                  onClick={() => onInspectProduct(activeProduct)}
+                  className="border border-[#FFFFFF]/40 bg-[#0A0A0A]/60 px-4 py-2.5 text-[10px] font-medium uppercase tracking-[0.1em] text-[#FFFFFF] backdrop-blur-sm"
+                >
+                  Quick View
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={onBrowseClubs}
+                  className="border border-[#FFFFFF]/40 bg-[#0A0A0A]/60 px-4 py-2.5 text-[10px] font-medium uppercase tracking-[0.1em] text-[#FFFFFF] backdrop-blur-sm"
+                >
+                  Browse Clubs
+                </button>
+              )}
+            </div>
+
+            {featuredProducts.length > 1 && (
+              <div className="mt-4 flex items-center gap-1.5">
+                {featuredProducts.map((item, idx) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    aria-label={`Slide ${idx + 1}`}
+                    onClick={() => setActiveIndex(idx)}
+                    className={`h-1 transition-all duration-300 ${
+                      idx === activeIndex ? 'w-6 bg-[#FFFFFF]' : 'w-2 bg-[#FFFFFF]/35'
+                    }`}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Continuous Bottom Auto-Swipe Progress Bar */}
+          {featuredProducts.length > 1 && (
+            <div className="absolute inset-x-0 bottom-0 z-20 h-[2px] bg-[#FFFFFF]/20">
+              <div key={activeIndex} className="sf-slide-progress h-full w-full bg-[#FFFFFF]" />
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* DESKTOP SPLIT STAGE */}
+      <div className="mx-auto hidden max-w-7xl lg:grid lg:grid-cols-12">
         {/* Left Dark Stage (#0A0A0A) with 3D Rotating Monochrome Prism */}
-        <div className="sf-stage-grid relative flex flex-col justify-between overflow-hidden bg-[#0A0A0A] px-6 py-12 text-[#FFFFFF] sm:px-12 sm:py-16 lg:col-span-7 lg:min-h-[600px] lg:px-14 lg:py-16">
-          {/* Subtle architectural radial glow */}
+        <div className="sf-stage-grid relative flex flex-col justify-between overflow-hidden bg-[#0A0A0A] px-14 py-16 text-[#FFFFFF] lg:col-span-7 lg:min-h-[600px]">
           <div
             aria-hidden="true"
             className="pointer-events-none absolute -right-24 -top-24 h-80 w-80 rounded-full bg-[#FFFFFF]/[0.05] blur-3xl"
           />
 
-          {/* Top Editorial Eyebrow */}
-          <div className="relative z-10 flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 border-b border-[#FFFFFF]/15 pb-4">
-            <div className="flex items-center gap-2.5 sm:gap-3">
+          <div className="relative z-10 flex flex-wrap items-center justify-between gap-4 border-b border-[#FFFFFF]/15 pb-4">
+            <div className="flex items-center gap-3">
               <span className="whitespace-nowrap font-serif text-base italic text-[#FFFFFF]/90">
                 No. 01
               </span>
@@ -92,10 +317,9 @@ export const StorefrontHero: React.FC<StorefrontHeroProps> = ({
             </span>
           </div>
 
-          {/* Center Split: Headline + 3D Rotating Showcase Prism */}
-          <div className="relative z-10 my-10 grid grid-cols-1 items-center gap-10 sm:my-12 sm:grid-cols-12">
-            <div className="sm:col-span-8">
-              <h1 className="text-3xl font-semibold uppercase tracking-[-0.02em] text-[#FFFFFF] sm:text-4xl lg:text-[44px] lg:leading-[1.05]">
+          <div className="relative z-10 my-12 grid grid-cols-12 items-center gap-10">
+            <div className="col-span-8">
+              <h1 className="text-[44px] font-semibold uppercase leading-[1.05] tracking-[-0.02em] text-[#FFFFFF]">
                 CAMPUS
                 <br />
                 CLUBS{' '}
@@ -103,15 +327,14 @@ export const StorefrontHero: React.FC<StorefrontHeroProps> = ({
                   edition
                 </span>
               </h1>
-              <p className="mt-4 max-w-md text-sm leading-relaxed text-[#FFFFFF]/75 sm:text-[15px]">
+              <p className="mt-4 max-w-md text-[15px] leading-relaxed text-[#FFFFFF]/75">
                 An editorial marketplace connecting campus artists, makers, and student clubs
                 directly with the campus community. Discover limited student-built pieces and
-                reserve them for campus pickup.
+                reserve them for campus pickup or tracked courier delivery.
               </p>
             </div>
 
-            {/* 3D Rotating Monochrome Showcase Prism */}
-            <div className="flex items-center justify-center py-4 sm:col-span-4">
+            <div className="col-span-4 flex items-center justify-center py-4">
               <div className="sf-prism-scene" aria-hidden="true">
                 <div className="sf-prism">
                   <div className="sf-prism-face sf-prism-front flex flex-col justify-between p-3">
@@ -152,7 +375,6 @@ export const StorefrontHero: React.FC<StorefrontHeroProps> = ({
             </div>
           </div>
 
-          {/* Bottom CTAs */}
           <div className="relative z-10 flex flex-wrap items-center gap-3 pt-2">
             <button
               type="button"
@@ -173,8 +395,15 @@ export const StorefrontHero: React.FC<StorefrontHeroProps> = ({
           </div>
         </div>
 
-        {/* Right Showcase Panel (#F7F7F7): Live Product Highlight Carousel */}
-        <div className="flex flex-col justify-between border-t border-[#0A0A0A]/[0.12] bg-[#F7F7F7] p-7 sm:p-10 lg:col-span-5 lg:border-l lg:border-t-0 lg:p-12">
+        {/* Right Showcase Panel (#F7F7F7): Live Auto-Swiping + Drag-Swipeable Spotlight */}
+        <div
+          className="col-span-5 flex flex-col justify-between border-l border-[#0A0A0A]/[0.12] bg-[#F7F7F7] p-12"
+          onMouseEnter={() => setIsPaused(true)}
+          onMouseLeave={() => {
+            setIsPaused(false);
+            endSwipe();
+          }}
+        >
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] font-medium uppercase tracking-[0.08em] text-[#525252]">
               Live Spotlight
@@ -218,31 +447,72 @@ export const StorefrontHero: React.FC<StorefrontHeroProps> = ({
             </div>
           ) : activeProduct ? (
             <div className="mt-5 flex flex-1 flex-col justify-between gap-4">
-              <button
-                type="button"
-                onClick={() => onInspectProduct(activeProduct)}
-                className="group relative mx-auto aspect-[4/5] w-full max-w-[320px] overflow-hidden border border-[#0A0A0A]/[0.12] bg-[#FFFFFF] text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0A0A0A]"
+              <div
+                className="relative mx-auto aspect-[4/5] w-full max-w-[320px] cursor-grab select-none overflow-hidden border border-[#0A0A0A]/[0.12] bg-[#FFFFFF] active:cursor-grabbing"
+                onPointerDown={(e) => {
+                  if (e.pointerType !== 'touch') beginSwipe(e.clientX, e.clientY);
+                }}
+                onPointerMove={(e) => {
+                  if (e.pointerType !== 'touch') moveSwipe(e.clientX, e.clientY);
+                }}
+                onPointerUp={endSwipe}
+                onPointerCancel={endSwipe}
+                onTouchStart={(e) => beginSwipe(e.touches[0].clientX, e.touches[0].clientY)}
+                onTouchMove={(e) => moveSwipe(e.touches[0].clientX, e.touches[0].clientY)}
+                onTouchEnd={endSwipe}
               >
-                {activeCover && !isCoverBroken ? (
-                  <img
-                    src={activeCover}
-                    alt={activeProduct.title}
-                    referrerPolicy="no-referrer"
-                    onError={(e) => handleSpotlightError(activeProduct.id, e)}
-                    className="h-full w-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03]"
-                  />
-                ) : (
-                  <div className="flex h-full w-full flex-col items-center justify-center gap-2 text-[#737373]">
-                    <ImageOff className="h-6 w-6 stroke-[1.5]" aria-hidden="true" />
-                    <span className="text-[11px] uppercase tracking-[0.08em]">
-                      Image unavailable
-                    </span>
+                <div
+                  className={`flex h-full w-full ${
+                    isDragging ? 'transition-none' : 'transition-transform duration-700 ease-out'
+                  }`}
+                  style={{ transform: trackTransform }}
+                >
+                  {featuredProducts.map((product) => {
+                    const imgs = getProductImages(product);
+                    const cover = imgs[0] ?? '';
+                    const isBroken = Boolean(brokenImages[product.id]);
+
+                    return (
+                      <button
+                        key={product.id}
+                        type="button"
+                        onClick={() => {
+                          if (gestureRef.current.didSwipe) return;
+                          onInspectProduct(product);
+                        }}
+                        className="group relative h-full w-full shrink-0 overflow-hidden text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0A0A0A]"
+                      >
+                        {cover && !isBroken ? (
+                          <img
+                            src={cover}
+                            alt={product.title}
+                            draggable={false}
+                            referrerPolicy="no-referrer"
+                            onError={(e) => handleSpotlightError(product.id, e)}
+                            className="sf-kenburns h-full w-full object-cover"
+                          />
+                        ) : (
+                          <div className="flex h-full w-full flex-col items-center justify-center gap-2 text-[#737373]">
+                            <ImageOff className="h-6 w-6 stroke-[1.5]" aria-hidden="true" />
+                            <span className="text-[11px] uppercase tracking-[0.08em]">
+                              Image unavailable
+                            </span>
+                          </div>
+                        )}
+                        <span className="absolute bottom-3 right-3 border border-[#0A0A0A]/20 bg-[#FFFFFF]/95 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.08em] text-[#0A0A0A]">
+                          Quick View
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {featuredProducts.length > 1 && (
+                  <div className="absolute inset-x-0 bottom-0 h-[2px] bg-[#0A0A0A]/15">
+                    <div key={activeIndex} className="sf-slide-progress h-full w-full bg-[#0A0A0A]" />
                   </div>
                 )}
-                <span className="absolute bottom-3 right-3 border border-[#0A0A0A]/20 bg-[#FFFFFF]/95 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.08em] text-[#0A0A0A]">
-                  Quick View
-                </span>
-              </button>
+              </div>
 
               <div className="border-t border-[#0A0A0A]/[0.12] pt-4">
                 <div className="flex items-start justify-between gap-3">
@@ -259,7 +529,6 @@ export const StorefrontHero: React.FC<StorefrontHeroProps> = ({
                   </p>
                 </div>
 
-                {/* Live Pager Dots + Jump */}
                 <div className="mt-4 flex items-center justify-between gap-4">
                   <div className="flex items-center gap-1.5" role="tablist" aria-label="Featured slides">
                     {featuredProducts.map((item, idx) => (
@@ -288,7 +557,7 @@ export const StorefrontHero: React.FC<StorefrontHeroProps> = ({
               </div>
             </div>
           ) : (
-            <div className="my-6 flex flex-1 flex-col justify-between border border-[#0A0A0A]/[0.12] bg-[#FFFFFF] p-6 sm:p-7">
+            <div className="my-6 flex flex-1 flex-col justify-between border border-[#0A0A0A]/[0.12] bg-[#FFFFFF] p-7">
               <div className="flex items-center justify-between border-b border-[#0A0A0A]/[0.1] pb-3">
                 <span className="text-[10px] font-medium uppercase tracking-[0.1em] text-[#737373]">
                   Edition Index

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import {
   ArrowRight,
   Check,
@@ -72,7 +72,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
   onGoToSignIn,
   onBrowseCatalog,
 }) => {
-  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [openTrackingIds, setOpenTrackingIds] = useState<Record<string, boolean>>({});
   const [editingOrderId, setEditingOrderId] = useState<string | null>(null);
   const [editType, setEditType] = useState<OrderDeliveryType>('in_campus');
   const [editAddress, setEditAddress] = useState('');
@@ -81,11 +81,9 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
   const [editError, setEditError] = useState<string | null>(null);
   const [savingEdit, setSavingEdit] = useState(false);
 
-  useEffect(() => {
-    if (orders.length > 0 && !expandedId) {
-      setExpandedId(orders[0].id);
-    }
-  }, [orders, expandedId]);
+  const toggleTracking = (orderId: string) => {
+    setOpenTrackingIds((prev) => ({ ...prev, [orderId]: !prev[orderId] }));
+  };
 
   const startAdjustDelivery = (order: Order) => {
     setEditingOrderId(order.id);
@@ -216,7 +214,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
       ) : (
         <div className="mt-6 space-y-5">
           {orders.map((order) => {
-            const isExpanded = expandedId === order.id;
+            const isTrackingOpen = Boolean(openTrackingIds[order.id]);
             const steps =
               order.delivery_type === 'in_campus' ? IN_CAMPUS_STEPS : OUTSIDE_CAMPUS_STEPS;
             const activeStepIndex = getStepIndex(order.status, order.delivery_type);
@@ -228,11 +226,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                 className="border border-[#0A0A0A]/[0.14] bg-[#FFFFFF] transition-colors"
               >
                 {/* Order Summary Header */}
-                <button
-                  type="button"
-                  onClick={() => setExpandedId(isExpanded ? null : order.id)}
-                  className="flex w-full flex-wrap items-center justify-between gap-4 p-4 text-left hover:bg-[#F7F7F7]/70 sm:p-5"
-                >
+                <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#0A0A0A]/[0.08] p-4 sm:p-5">
                   <div className="flex items-center gap-3.5">
                     {order.club_logo_url ? (
                       <img
@@ -240,7 +234,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                         alt={order.club_name}
                         referrerPolicy="no-referrer"
                         onError={handleDriveImageError}
-                        className="h-10 w-10 shrink-0 rounded-full border border-[#0A0A0A]/15 object-cover bg-[#F7F7F7]"
+                        className="h-10 w-10 shrink-0 rounded-full border border-[#0A0A0A]/15 bg-[#F7F7F7] object-cover"
                       />
                     ) : (
                       <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#0A0A0A] text-xs font-semibold text-[#FFFFFF]">
@@ -273,32 +267,84 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-4">
-                    <div className="text-right">
-                      <span
-                        className={`inline-block px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.08em] ${
-                          isCancelled
-                            ? 'border border-[#0A0A0A]/25 bg-[#F7F7F7] text-[#525252]'
-                            : 'bg-[#0A0A0A] text-[#FFFFFF]'
-                        }`}
-                      >
-                        {STATUS_DISPLAY[order.status]}
-                      </span>
-                      <p className="mt-1 text-sm font-semibold text-[#0A0A0A] tabular-nums">
-                        {formatCurrency(order.total_amount)}
-                      </p>
-                    </div>
-                    {isExpanded ? (
-                      <ChevronUp className="h-4 w-4 text-[#525252]" />
-                    ) : (
-                      <ChevronDown className="h-4 w-4 text-[#525252]" />
-                    )}
+                  <div className="text-right">
+                    <span
+                      className={`inline-block px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.08em] ${
+                        isCancelled
+                          ? 'border border-[#0A0A0A]/25 bg-[#F7F7F7] text-[#525252]'
+                          : 'bg-[#0A0A0A] text-[#FFFFFF]'
+                      }`}
+                    >
+                      {STATUS_DISPLAY[order.status]}
+                    </span>
+                    <p className="mt-1 text-sm font-semibold text-[#0A0A0A] tabular-nums">
+                      {formatCurrency(order.total_amount)}
+                    </p>
                   </div>
-                </button>
+                </div>
 
-                {/* Expanded Through-and-Through Tracking Section */}
-                {isExpanded && (
-                  <div className="border-t border-[#0A0A0A]/[0.12] bg-[#F7F7F7]/50 p-4 sm:p-6 space-y-6">
+                {/* Ordered Items Summary */}
+                <div className="space-y-2.5 px-4 py-3.5 sm:px-5">
+                  {order.items.map((item) => (
+                    <div key={item.id} className="flex items-center justify-between gap-3 text-xs">
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        {item.thumbnail_url ? (
+                          <img
+                            src={item.thumbnail_url}
+                            alt={item.product_title}
+                            referrerPolicy="no-referrer"
+                            onError={handleDriveImageError}
+                            className="h-10 w-9 shrink-0 border border-[#0A0A0A]/15 bg-[#F7F7F7] object-cover"
+                          />
+                        ) : (
+                          <div className="flex h-10 w-9 shrink-0 items-center justify-center border border-[#0A0A0A]/15 bg-[#F7F7F7]">
+                            <ImageOff className="h-3.5 w-3.5 text-[#737373]" />
+                          </div>
+                        )}
+                        <div className="min-w-0">
+                          <p className="truncate font-medium text-[#0A0A0A]">
+                            {item.product_title}
+                          </p>
+                          <p className="text-[11px] text-[#737373] tabular-nums">
+                            Qty {item.quantity} × {formatCurrency(item.unit_price)}
+                          </p>
+                        </div>
+                      </div>
+                      <span className="shrink-0 font-semibold text-[#0A0A0A] tabular-nums">
+                        {formatCurrency(item.unit_price * item.quantity)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Order Tracking Dropdown Trigger (only expands when user taps) */}
+                <div className="border-t border-[#0A0A0A]/[0.1]">
+                  <button
+                    type="button"
+                    onClick={() => toggleTracking(order.id)}
+                    aria-expanded={isTrackingOpen}
+                    className="flex w-full items-center justify-between bg-[#F7F7F7]/60 px-4 py-3 text-left transition-colors hover:bg-[#F7F7F7] sm:px-5"
+                  >
+                    <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#0A0A0A]">
+                      Order Tracking
+                      <span className="ml-2 font-normal text-[#525252]">
+                        · {STATUS_DISPLAY[order.status]}
+                      </span>
+                    </span>
+                    <span className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-[0.08em] text-[#525252]">
+                      <span>{isTrackingOpen ? 'Hide' : 'Track'}</span>
+                      {isTrackingOpen ? (
+                        <ChevronUp className="h-4 w-4 text-[#0A0A0A]" />
+                      ) : (
+                        <ChevronDown className="h-4 w-4 text-[#0A0A0A]" />
+                      )}
+                    </span>
+                  </button>
+                </div>
+
+                {/* Collapsible Order Tracking Section (Shown ONLY when dropdown is tapped) */}
+                {isTrackingOpen && (
+                  <div className="space-y-5 border-t border-[#0A0A0A]/[0.12] bg-[#F7F7F7]/50 p-4 sm:p-6">
                     {/* Adaptive Tracking Timeline */}
                     <div>
                       <div className="flex flex-wrap items-center justify-between gap-2 pb-4">
@@ -366,7 +412,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                     {editingOrderId === order.id && (
                       <form
                         onSubmit={(e) => void handleSaveAdjustment(e, order.id)}
-                        className="border border-[#0A0A0A]/20 bg-[#FFFFFF] p-4 space-y-4"
+                        className="space-y-4 border border-[#0A0A0A]/20 bg-[#FFFFFF] p-4"
                       >
                         {editError && (
                           <div className="border border-[#0A0A0A] bg-[#F7F7F7] px-3 py-2 text-xs text-[#0A0A0A]">
@@ -456,103 +502,59 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                     )}
 
                     {/* Delivery Details & External Tracking Link Card */}
-                    <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                      <div className="border border-[#0A0A0A]/[0.12] bg-[#FFFFFF] p-4 text-xs space-y-2">
-                        <p className="text-[10px] font-semibold uppercase tracking-[0.08em] text-[#737373]">
-                          {order.delivery_type === 'in_campus'
-                            ? 'Campus Handover Details'
-                            : 'Shipping & Courier Tracking'}
-                        </p>
+                    <div className="space-y-2 border border-[#0A0A0A]/[0.12] bg-[#FFFFFF] p-4 text-xs">
+                      <p className="text-[10px] font-semibold uppercase tracking-[0.08em] text-[#737373]">
+                        {order.delivery_type === 'in_campus'
+                          ? 'Campus Handover Details'
+                          : 'Shipping & Courier Tracking'}
+                      </p>
 
-                        {order.delivery_type === 'in_campus' ? (
-                          <>
-                            <p className="text-[#0A0A0A]">
-                              <span className="text-[#737373]">Pickup Note: </span>
-                              {order.campus_pickup_note ||
-                                'Coordinated directly with club desk on campus.'}
-                            </p>
-                            {order.contact_phone && (
-                              <p className="text-[#525252]">Phone: {order.contact_phone}</p>
-                            )}
-                          </>
-                        ) : (
-                          <>
-                            <p className="text-[#0A0A0A]">{order.shipping_address}</p>
-                            <p className="text-[#525252]">Phone: {order.contact_phone}</p>
-                            {order.delivery_tracking_url ? (
-                              <a
-                                href={order.delivery_tracking_url}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="mt-2 inline-flex items-center gap-1.5 bg-[#0A0A0A] px-3.5 py-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-[#FFFFFF] hover:bg-[#262626]"
-                              >
-                                <span>
-                                  Track Delivery
-                                  {order.courier_name ? ` (${order.courier_name})` : ''}
-                                </span>
-                                <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                              </a>
-                            ) : (
-                              <p className="mt-1 border-t border-[#0A0A0A]/[0.08] pt-2 text-[11px] text-[#737373]">
-                                Delivery link will be provided here by{' '}
-                                <strong className="text-[#0A0A0A]">{order.club_name}</strong> once
-                                your package ships.
-                              </p>
-                            )}
-                          </>
-                        )}
-
-                        {order.club_notes && (
-                          <p className="border-t border-[#0A0A0A]/[0.08] pt-2 text-[11px] text-[#0A0A0A]">
-                            <span className="font-semibold uppercase tracking-[0.06em] text-[#737373]">
-                              Club Update:{' '}
-                            </span>
-                            {order.club_notes}
+                      {order.delivery_type === 'in_campus' ? (
+                        <>
+                          <p className="text-[#0A0A0A]">
+                            <span className="text-[#737373]">Pickup Note: </span>
+                            {order.campus_pickup_note ||
+                              'Coordinated directly with club desk on campus.'}
                           </p>
-                        )}
-                      </div>
-
-                      {/* Ordered Items List */}
-                      <div className="border border-[#0A0A0A]/[0.12] bg-[#FFFFFF] p-4">
-                        <p className="mb-3 text-[10px] font-semibold uppercase tracking-[0.08em] text-[#737373]">
-                          Items ({order.items.length})
-                        </p>
-                        <div className="space-y-2.5">
-                          {order.items.map((item) => (
-                            <div
-                              key={item.id}
-                              className="flex items-center justify-between gap-3 text-xs"
+                          {order.contact_phone && (
+                            <p className="text-[#525252]">Phone: {order.contact_phone}</p>
+                          )}
+                        </>
+                      ) : (
+                        <>
+                          <p className="text-[#0A0A0A]">{order.shipping_address}</p>
+                          <p className="text-[#525252]">Phone: {order.contact_phone}</p>
+                          {order.delivery_tracking_url ? (
+                            <a
+                              href={order.delivery_tracking_url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="mt-2 inline-flex items-center gap-1.5 bg-[#0A0A0A] px-3.5 py-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-[#FFFFFF] hover:bg-[#262626]"
                             >
-                              <div className="flex items-center gap-2.5 min-w-0">
-                                {item.thumbnail_url ? (
-                                  <img
-                                    src={item.thumbnail_url}
-                                    alt={item.product_title}
-                                    referrerPolicy="no-referrer"
-                                    onError={handleDriveImageError}
-                                    className="h-10 w-9 shrink-0 border border-[#0A0A0A]/15 object-cover bg-[#F7F7F7]"
-                                  />
-                                ) : (
-                                  <div className="flex h-10 w-9 shrink-0 items-center justify-center border border-[#0A0A0A]/15 bg-[#F7F7F7]">
-                                    <ImageOff className="h-3.5 w-3.5 text-[#737373]" />
-                                  </div>
-                                )}
-                                <div className="min-w-0">
-                                  <p className="truncate font-medium text-[#0A0A0A]">
-                                    {item.product_title}
-                                  </p>
-                                  <p className="text-[11px] text-[#737373] tabular-nums">
-                                    Qty {item.quantity} × {formatCurrency(item.unit_price)}
-                                  </p>
-                                </div>
-                              </div>
-                              <span className="shrink-0 font-semibold text-[#0A0A0A] tabular-nums">
-                                {formatCurrency(item.unit_price * item.quantity)}
+                              <span>
+                                Track Delivery
+                                {order.courier_name ? ` (${order.courier_name})` : ''}
                               </span>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
+                              <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                            </a>
+                          ) : (
+                            <p className="mt-1 border-t border-[#0A0A0A]/[0.08] pt-2 text-[11px] text-[#737373]">
+                              Delivery link will be provided here by{' '}
+                              <strong className="text-[#0A0A0A]">{order.club_name}</strong> once
+                              your package ships.
+                            </p>
+                          )}
+                        </>
+                      )}
+
+                      {order.club_notes && (
+                        <p className="border-t border-[#0A0A0A]/[0.08] pt-2 text-[11px] text-[#0A0A0A]">
+                          <span className="font-semibold uppercase tracking-[0.06em] text-[#737373]">
+                            Club Update:{' '}
+                          </span>
+                          {order.club_notes}
+                        </p>
+                      )}
                     </div>
                   </div>
                 )}

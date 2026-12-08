@@ -11,15 +11,17 @@ import {
 import { AccountView } from '../components/storefront/AccountView';
 import { BagView } from '../components/storefront/BagView';
 import { BottomTabNav } from '../components/storefront/BottomTabNav';
-import { CatalogView } from '../components/storefront/CatalogView';
+import { CatalogView, type CatalogSortOption } from '../components/storefront/CatalogView';
 import { ClubSquareCard } from '../components/storefront/ClubSquareCard';
 import { ClubsView } from '../components/storefront/ClubsView';
+import { FeaturedCategoriesStrip } from '../components/storefront/FeaturedCategoriesStrip';
 import { OrdersView } from '../components/storefront/OrdersView';
 import { ProductCard } from '../components/storefront/ProductCard';
 import { ProductDetailModal } from '../components/storefront/ProductDetailModal';
+import { StorefrontFooter } from '../components/storefront/StorefrontFooter';
 import { StorefrontHeader } from '../components/storefront/StorefrontHeader';
 import { StorefrontHero } from '../components/storefront/StorefrontHero';
-import type { BagItem, StorefrontTab } from '../components/storefront/types';
+import { getProductImages, type BagItem, type StorefrontTab } from '../components/storefront/types';
 import type {
   Order,
   OrderDeliveryType,
@@ -30,7 +32,19 @@ import type {
 } from '../types/models';
 
 const BAG_STORAGE_KEY = 'campus_clubs_storefront_bag_v1';
+const WISHLIST_STORAGE_KEY = 'campus_clubs_storefront_wishlist_v1';
 const STOREFRONT_CACHE_KEY = 'campus_clubs_storefront_swr_v1';
+
+function readInitialWishlist(): string[] {
+  try {
+    const raw = localStorage.getItem(WISHLIST_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
 
 interface CachedStorefront {
   clubs: PublicClub[];
@@ -84,6 +98,39 @@ function readInitialBag(): BagItem[] {
   }
 }
 
+interface FullscreenDocument extends Document {
+  webkitFullscreenEnabled?: boolean;
+  webkitFullscreenElement?: Element | null;
+  webkitExitFullscreen?: () => Promise<void> | void;
+}
+
+interface FullscreenElement extends HTMLElement {
+  webkitRequestFullscreen?: () => Promise<void> | void;
+}
+
+function getFullscreenElement(): Element | null {
+  const doc = document as FullscreenDocument;
+  return doc.fullscreenElement ?? doc.webkitFullscreenElement ?? null;
+}
+
+async function enterFullscreenSafely(): Promise<boolean> {
+  if (getFullscreenElement()) return true;
+  const el = document.documentElement as FullscreenElement;
+  try {
+    if (typeof el.requestFullscreen === 'function') {
+      await el.requestFullscreen({ navigationUI: 'hide' });
+      return true;
+    }
+    if (typeof el.webkitRequestFullscreen === 'function') {
+      await el.webkitRequestFullscreen();
+      return true;
+    }
+  } catch {
+    // Browsers block automatic fullscreen before the first user interaction
+  }
+  return false;
+}
+
 export const Storefront: React.FC<{ initialTab?: StorefrontTab }> = ({
   initialTab = 'home',
 }) => {
@@ -110,6 +157,10 @@ export const Storefront: React.FC<{ initialTab?: StorefrontTab }> = ({
   const [selectedCategorySlugs, setSelectedCategorySlugs] = useState<string[]>([]);
   const [selectedSubcategories, setSelectedSubcategories] = useState<string[]>([]);
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [sortBy, setSortBy] = useState<CatalogSortOption>('featured');
+  const [wishlistOnly, setWishlistOnly] = useState<boolean>(false);
+  const [homeCategoryTab, setHomeCategoryTab] = useState<string>('');
+  const [wishlistIds, setWishlistIds] = useState<string[]>(readInitialWishlist);
   const [inspectedProduct, setInspectedProduct] = useState<Product | null>(null);
 
   const [bag, setBag] = useState<BagItem[]>(readInitialBag);
@@ -123,6 +174,48 @@ export const Storefront: React.FC<{ initialTab?: StorefrontTab }> = ({
   useEffect(() => {
     setActiveTab(initialTab);
   }, [initialTab]);
+
+  // Attempt fullscreen directly on open/reload and immediately on first interaction when blocked
+  useEffect(() => {
+    const doc = document as FullscreenDocument;
+    const el = document.documentElement as FullscreenElement;
+    const supported = Boolean(
+      (doc.fullscreenEnabled || doc.webkitFullscreenEnabled) &&
+        (typeof el.requestFullscreen === 'function' ||
+          typeof el.webkitRequestFullscreen === 'function')
+    );
+
+    if (!supported) return;
+
+    let handledFirstGesture = false;
+
+    const removeGestureListeners = () => {
+      window.removeEventListener('click', handleFirstGesture, true);
+      window.removeEventListener('touchend', handleFirstGesture, true);
+      window.removeEventListener('keydown', handleFirstGesture, true);
+    };
+
+    const handleFirstGesture = () => {
+      if (handledFirstGesture) return;
+      handledFirstGesture = true;
+      removeGestureListeners();
+      if (!getFullscreenElement()) {
+        void enterFullscreenSafely();
+      }
+    };
+
+    void enterFullscreenSafely().then((entered) => {
+      if (!entered && !handledFirstGesture && !getFullscreenElement()) {
+        window.addEventListener('click', handleFirstGesture, { capture: true, passive: true });
+        window.addEventListener('touchend', handleFirstGesture, { capture: true, passive: true });
+        window.addEventListener('keydown', handleFirstGesture, { capture: true, passive: true });
+      }
+    });
+
+    return () => {
+      removeGestureListeners();
+    };
+  }, []);
 
   const handleCustomerSignOut = useCallback(() => {
     localStorage.removeItem(CUSTOMER_TOKEN_STORAGE_KEY);
@@ -276,6 +369,7 @@ export const Storefront: React.FC<{ initialTab?: StorefrontTab }> = ({
       setSelectedClubSlug(clubSlug);
       setSelectedCategorySlugs([]);
       setSelectedSubcategories([]);
+      setWishlistOnly(false);
       switchTab('catalog');
     },
     [switchTab]
@@ -286,6 +380,7 @@ export const Storefront: React.FC<{ initialTab?: StorefrontTab }> = ({
       setSelectedCategorySlugs([categorySlug]);
       setSelectedSubcategories([]);
       setSelectedClubSlug('');
+      setWishlistOnly(false);
       switchTab('catalog');
     },
     [switchTab]
@@ -305,7 +400,46 @@ export const Storefront: React.FC<{ initialTab?: StorefrontTab }> = ({
     setSelectedCategorySlugs([]);
     setSelectedSubcategories([]);
     setSearchQuery('');
+    setWishlistOnly(false);
   }, []);
+
+  const handleOpenWishlist = useCallback(() => {
+    setSelectedClubSlug('');
+    setSelectedCategorySlugs([]);
+    setSelectedSubcategories([]);
+    setSearchQuery('');
+    setWishlistOnly(true);
+    switchTab('catalog');
+  }, [switchTab]);
+
+  const handleHeaderSearchSubmit = useCallback(
+    (q: string) => {
+      setSearchQuery(q);
+      setWishlistOnly(false);
+      switchTab('catalog');
+    },
+    [switchTab]
+  );
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(WISHLIST_STORAGE_KEY, JSON.stringify(wishlistIds));
+    } catch {
+      // Ignore storage quota issues
+    }
+  }, [wishlistIds]);
+
+  const handleToggleWishlist = useCallback(
+    (product: Product) => {
+      setWishlistIds((prev) => {
+        const exists = prev.includes(product.id);
+        const next = exists ? prev.filter((id) => id !== product.id) : [product.id, ...prev];
+        showToast(exists ? `Removed "${product.title}" from saved` : `Saved "${product.title}" to wishlist`);
+        return next;
+      });
+    },
+    [showToast]
+  );
 
   const bagQuantities = useMemo(() => {
     const map: Record<string, number> = {};
@@ -416,12 +550,31 @@ export const Storefront: React.FC<{ initialTab?: StorefrontTab }> = ({
 
   const highlightedDrops = useMemo(() => {
     const highlighted = products.filter((p) => Boolean(p.is_highlighted));
-    return highlighted.length > 0 ? highlighted : products.slice(0, 4);
+    const base = highlighted.length > 0 ? highlighted : products;
+    if (!homeCategoryTab) {
+      return base.slice(0, 8);
+    }
+    return products.filter((p) => p.category_slug === homeCategoryTab).slice(0, 8);
+  }, [products, homeCategoryTab]);
+
+  const categoryPreviewImages = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const p of products) {
+      if (!p.category_slug || map[p.category_slug]) continue;
+      const imgs = getProductImages(p);
+      if (imgs[0]) {
+        map[p.category_slug] = imgs[0];
+      }
+    }
+    return map;
   }, [products]);
 
   const filteredCatalogProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return products.filter((product) => {
+    const filtered = products.filter((product) => {
+      if (wishlistOnly && !wishlistIds.includes(product.id)) {
+        return false;
+      }
       if (selectedClubSlug && product.club_slug !== selectedClubSlug) {
         return false;
       }
@@ -444,21 +597,53 @@ export const Storefront: React.FC<{ initialTab?: StorefrontTab }> = ({
       }
       return true;
     });
-  }, [products, selectedClubSlug, selectedCategorySlugs, selectedSubcategories, searchQuery]);
+
+    if (sortBy === 'price_asc') {
+      return [...filtered].sort((a, b) => a.price - b.price);
+    }
+    if (sortBy === 'price_desc') {
+      return [...filtered].sort((a, b) => b.price - a.price);
+    }
+    if (sortBy === 'newest') {
+      return [...filtered].sort(
+        (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+      );
+    }
+    return filtered;
+  }, [
+    products,
+    selectedClubSlug,
+    selectedCategorySlugs,
+    selectedSubcategories,
+    searchQuery,
+    wishlistOnly,
+    wishlistIds,
+    sortBy,
+  ]);
 
   return (
-    <div className="min-h-screen bg-[#FFFFFF] text-[#0A0A0A] selection:bg-[#0A0A0A] selection:text-[#FFFFFF]">
+    <div className="min-h-dvh bg-[#FFFFFF] text-[#0A0A0A] selection:bg-[#0A0A0A] selection:text-[#FFFFFF]">
       <StorefrontHeader
         onLogoClick={() => switchTab('home')}
         onOrdersClick={() => switchTab('orders')}
         onAccountClick={() => switchTab('account')}
+        onSelectTab={switchTab}
+        onSelectCategory={handleSelectCategoryFilter}
+        onSelectClub={handleSelectClubFilter}
+        onOpenWishlist={handleOpenWishlist}
+        onSearchSubmit={handleHeaderSearchSubmit}
         customerUser={customerUser}
+        clubs={clubs}
+        categories={categories}
         ordersCount={orders.length}
+        bagCount={bagCount}
+        wishlistCount={wishlistIds.length}
         totalCatalogCount={products.length}
+        searchQuery={searchQuery}
         loading={loading}
       />
 
-      <main className="pb-28 md:pb-32">
+      <main className="pb-20 md:pb-24">
         {activeTab === 'home' && (
           <div className="sf-tab-enter">
             <StorefrontHero
@@ -470,18 +655,33 @@ export const Storefront: React.FC<{ initialTab?: StorefrontTab }> = ({
               onBrowseClubs={() => switchTab('clubs')}
             />
 
-            {/* Highlighted Drops Section — Minimal & Spacious */}
+            {/* Featured Categories Continuous Auto-Scroll & Swipe Strip */}
+            {categories.length > 0 && (
+              <FeaturedCategoriesStrip
+                categories={categories}
+                categoryPreviewImages={categoryPreviewImages}
+                onSelectCategory={handleSelectCategoryFilter}
+                onExploreAll={() => {
+                  setSelectedCategorySlugs([]);
+                  setSelectedSubcategories([]);
+                  setWishlistOnly(false);
+                  switchTab('catalog');
+                }}
+              />
+            )}
+
+            {/* New & Highlighted Section with Elan-style Inline Category Switcher Tabs */}
             <section
-              aria-label="Highlighted Drops"
-              className="mx-auto max-w-7xl px-4 py-14 sm:px-6 sm:py-20 lg:px-8"
+              aria-label="New and Highlighted Drops"
+              className="mx-auto max-w-7xl px-4 py-10 sm:px-6 sm:py-16 lg:px-8"
             >
-              <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#0A0A0A]/[0.12] pb-5">
+              <div className="flex flex-wrap items-end justify-between gap-4 pb-4">
                 <div>
-                  <span className="text-[11px] font-medium uppercase tracking-[0.08em] text-[#737373]">
-                    Curated Selection
+                  <span className="text-[10px] font-medium uppercase tracking-[0.1em] text-[#737373]">
+                    Curated Drops
                   </span>
-                  <h2 className="mt-1.5 font-serif text-3xl font-medium text-[#0A0A0A]">
-                    Highlighted <span className="italic">Drops</span>
+                  <h2 className="mt-1 font-serif text-2xl font-medium text-[#0A0A0A] sm:text-3xl">
+                    New &amp; <span className="italic">Popular</span>
                   </h2>
                 </div>
 
@@ -492,18 +692,50 @@ export const Storefront: React.FC<{ initialTab?: StorefrontTab }> = ({
                       setSelectedClubSlug('');
                       setSelectedCategorySlugs([]);
                       setSelectedSubcategories([]);
+                      setWishlistOnly(false);
                       switchTab('catalog');
                     }}
-                    className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-[#0A0A0A] underline underline-offset-4 hover:text-[#525252]"
+                    className="inline-flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.1em] text-[#0A0A0A] underline underline-offset-4 hover:text-[#525252] sm:text-[11px]"
                   >
-                    <span>View All ({products.length})</span>
+                    <span>Shop All ({products.length})</span>
                     <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                   </button>
                 )}
               </div>
 
+              {/* Inline Category Switcher Tabs */}
+              {categories.length > 0 && products.length > 0 && (
+                <div className="sf-no-scrollbar -mx-4 mb-6 flex items-center gap-2 overflow-x-auto border-b border-[#0A0A0A]/[0.1] px-4 pb-3 sm:mx-0 sm:px-0">
+                  <button
+                    type="button"
+                    onClick={() => setHomeCategoryTab('')}
+                    className={`shrink-0 border px-3.5 py-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] transition-colors ${
+                      homeCategoryTab === ''
+                        ? 'border-[#0A0A0A] bg-[#0A0A0A] text-[#FFFFFF]'
+                        : 'border-[#0A0A0A]/15 bg-[#FFFFFF] text-[#525252] hover:border-[#0A0A0A] hover:text-[#0A0A0A]'
+                    }`}
+                  >
+                    All
+                  </button>
+                  {categories.map((cat) => (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      onClick={() => setHomeCategoryTab(cat.slug)}
+                      className={`shrink-0 border px-3.5 py-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] transition-colors ${
+                        homeCategoryTab === cat.slug
+                          ? 'border-[#0A0A0A] bg-[#0A0A0A] text-[#FFFFFF]'
+                          : 'border-[#0A0A0A]/15 bg-[#FFFFFF] text-[#525252] hover:border-[#0A0A0A] hover:text-[#0A0A0A]'
+                      }`}
+                    >
+                      {cat.name}
+                    </button>
+                  ))}
+                </div>
+              )}
+
               {error ? (
-                <div className="mt-8 border border-[#0A0A0A]/[0.14] bg-[#F7F7F7] p-8 text-center">
+                <div className="mt-6 border border-[#0A0A0A]/[0.14] bg-[#F7F7F7] p-8 text-center">
                   <p className="font-serif text-xl text-[#0A0A0A]">Could not load drops</p>
                   <p className="mt-1 text-xs text-[#525252]">{error}</p>
                   <button
@@ -515,7 +747,7 @@ export const Storefront: React.FC<{ initialTab?: StorefrontTab }> = ({
                   </button>
                 </div>
               ) : loading ? (
-                <div className="mt-8 grid grid-cols-2 gap-4 sm:gap-6 lg:grid-cols-4">
+                <div className="mt-4 grid grid-cols-2 gap-3.5 sm:gap-6 lg:grid-cols-4">
                   {Array.from({ length: 4 }).map((_, i) => (
                     <div
                       key={i}
@@ -530,35 +762,39 @@ export const Storefront: React.FC<{ initialTab?: StorefrontTab }> = ({
                   ))}
                 </div>
               ) : highlightedDrops.length === 0 ? (
-                <div className="mt-8 border border-[#0A0A0A]/[0.12] bg-[#F7F7F7] px-6 py-16 text-center">
+                <div className="mt-4 border border-[#0A0A0A]/[0.12] bg-[#F7F7F7] px-6 py-12 text-center">
                   <h3 className="font-serif text-2xl text-[#0A0A0A]">
-                    Storefront Catalog Is Ready for First Drops
+                    {homeCategoryTab
+                      ? 'No Drops In This Category Yet'
+                      : 'Storefront Catalog Is Ready for First Drops'}
                   </h3>
-                  <p className="mx-auto mt-2.5 max-w-md text-xs leading-relaxed text-[#525252]">
-                    No student club products have been published yet. Explore craft categories and
-                    active campus clubs below.
+                  <p className="mx-auto mt-2 max-w-md text-xs leading-relaxed text-[#525252]">
+                    {homeCategoryTab
+                      ? 'Try switching tabs above or browse the full catalog.'
+                      : 'No student club products have been published yet. Explore active campus clubs below.'}
                   </p>
-                  <div className="mt-6 flex flex-wrap justify-center gap-3">
-                    <button
-                      type="button"
-                      onClick={() => switchTab('clubs')}
-                      className="border border-[#0A0A0A] bg-[#FFFFFF] px-5 py-2.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-[#0A0A0A] hover:bg-[#0A0A0A] hover:text-[#FFFFFF]"
-                    >
-                      View Active Clubs
-                    </button>
-                    {!customerUser && (
+                  <div className="mt-5 flex flex-wrap justify-center gap-3">
+                    {homeCategoryTab ? (
                       <button
                         type="button"
-                        onClick={() => switchTab('account')}
-                        className="bg-[#0A0A0A] px-5 py-2.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-[#FFFFFF] hover:bg-[#262626]"
+                        onClick={() => setHomeCategoryTab('')}
+                        className="bg-[#0A0A0A] px-5 py-2.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-[#FFFFFF]"
                       >
-                        Member Sign In
+                        Show All Highlights
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => switchTab('clubs')}
+                        className="border border-[#0A0A0A] bg-[#FFFFFF] px-5 py-2.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-[#0A0A0A] hover:bg-[#0A0A0A] hover:text-[#FFFFFF]"
+                      >
+                        View Active Clubs
                       </button>
                     )}
                   </div>
                 </div>
               ) : (
-                <div className="mt-8 grid grid-cols-2 gap-4 sm:gap-6 lg:grid-cols-4">
+                <div className="mt-4 grid grid-cols-2 gap-3.5 sm:gap-6 lg:grid-cols-4">
                   {highlightedDrops.map((product) => (
                     <ProductCard
                       key={product.id}
@@ -566,78 +802,26 @@ export const Storefront: React.FC<{ initialTab?: StorefrontTab }> = ({
                       onInspect={setInspectedProduct}
                       onQuickAdd={(p) => handleAddToBag(p, 1)}
                       inBagQuantity={bagQuantities[product.id] ?? 0}
+                      isWishlisted={wishlistIds.includes(product.id)}
+                      onToggleWishlist={handleToggleWishlist}
                     />
                   ))}
                 </div>
               )}
             </section>
 
-            {/* Minimal Shop by Category Index */}
-            {categories.length > 0 && (
-              <section
-                aria-label="Shop by Category"
-                className="border-t border-[#0A0A0A]/[0.12] bg-[#FFFFFF]"
-              >
-                <div className="mx-auto max-w-7xl px-4 py-14 sm:px-6 sm:py-20 lg:px-8">
-                  <div className="flex flex-wrap items-end justify-between gap-4 pb-6">
-                    <div>
-                      <span className="text-[11px] font-medium uppercase tracking-[0.08em] text-[#737373]">
-                        Disciplines
-                      </span>
-                      <h2 className="mt-1.5 font-serif text-2xl font-medium text-[#0A0A0A] sm:text-3xl">
-                        Browse by <span className="italic">Category</span>
-                      </h2>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedCategorySlugs([]);
-                        setSelectedSubcategories([]);
-                        switchTab('catalog');
-                      }}
-                      className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-[#0A0A0A] underline underline-offset-4 hover:text-[#525252]"
-                    >
-                      <span>Explore All</span>
-                      <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                    </button>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 sm:gap-5 lg:grid-cols-6">
-                    {categories.map((cat, idx) => (
-                      <button
-                        key={cat.id}
-                        type="button"
-                        onClick={() => handleSelectCategoryFilter(cat.slug)}
-                        className="group flex flex-col justify-between border border-[#0A0A0A]/[0.12] bg-[#F7F7F7]/60 p-5 text-left transition-colors hover:border-[#0A0A0A] hover:bg-[#FFFFFF]"
-                      >
-                        <div className="flex items-center justify-between text-[10px] uppercase tracking-[0.08em] text-[#737373]">
-                          <span className="font-serif text-sm italic text-[#525252] tabular-nums">
-                            {String(idx + 1).padStart(2, '0')}
-                          </span>
-                          <span className="tabular-nums">{cat.published_count}</span>
-                        </div>
-                        <p className="mt-5 font-serif text-lg font-medium leading-snug text-[#0A0A0A]">
-                          {cat.name}
-                        </p>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </section>
-            )}
-
-            {/* Spacious Active Clubs Strip */}
+            {/* Spacious Active Clubs Strip (2-per-row square cards with logos) */}
             <section
               aria-label="Active Clubs Strip"
               className="border-t border-[#0A0A0A]/[0.12] bg-[#F7F7F7]"
             >
-              <div className="mx-auto max-w-5xl px-4 py-14 sm:px-6 sm:py-20 lg:px-8">
+              <div className="mx-auto max-w-5xl px-4 py-12 sm:px-6 sm:py-16 lg:px-8">
                 <div className="flex flex-wrap items-end justify-between gap-4 pb-6">
                   <div>
-                    <span className="text-[11px] font-medium uppercase tracking-[0.08em] text-[#737373]">
+                    <span className="text-[10px] font-medium uppercase tracking-[0.1em] text-[#737373]">
                       Collectives
                     </span>
-                    <h2 className="mt-1.5 font-serif text-2xl font-medium text-[#0A0A0A] sm:text-3xl">
+                    <h2 className="mt-1 font-serif text-2xl font-medium text-[#0A0A0A] sm:text-3xl">
                       Active Campus <span className="italic">Clubs</span>
                     </h2>
                   </div>
@@ -645,7 +829,7 @@ export const Storefront: React.FC<{ initialTab?: StorefrontTab }> = ({
                   <button
                     type="button"
                     onClick={() => switchTab('clubs')}
-                    className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-[#0A0A0A] underline underline-offset-4 hover:text-[#525252]"
+                    className="inline-flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.1em] text-[#0A0A0A] underline underline-offset-4 hover:text-[#525252] sm:text-[11px]"
                   >
                     <span>All Clubs</span>
                     <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -683,12 +867,18 @@ export const Storefront: React.FC<{ initialTab?: StorefrontTab }> = ({
             selectedCategorySlugs={selectedCategorySlugs}
             selectedSubcategories={selectedSubcategories}
             searchQuery={searchQuery}
+            sortBy={sortBy}
+            wishlistOnly={wishlistOnly}
+            wishlistIds={wishlistIds}
             loading={loading}
             error={error}
             bagQuantities={bagQuantities}
             onApplyFilters={handleApplyCatalogFilters}
             onResetFilters={handleResetCatalogFilters}
             onSearchChange={setSearchQuery}
+            onSortChange={setSortBy}
+            onToggleWishlistOnly={() => setWishlistOnly((prev) => !prev)}
+            onToggleWishlist={handleToggleWishlist}
             onInspectProduct={setInspectedProduct}
             onQuickAdd={(p) => handleAddToBag(p, 1)}
             onRetry={() => void loadStorefront(false)}
@@ -752,6 +942,14 @@ export const Storefront: React.FC<{ initialTab?: StorefrontTab }> = ({
             onOpenOrders={() => switchTab('orders')}
           />
         )}
+
+        <StorefrontFooter
+          categories={categories}
+          wishlistCount={wishlistIds.length}
+          onNavigateTab={switchTab}
+          onSelectCategory={handleSelectCategoryFilter}
+          onOpenWishlist={handleOpenWishlist}
+        />
       </main>
 
       {/* Monochrome Add-to-Bag Toast */}
@@ -769,13 +967,15 @@ export const Storefront: React.FC<{ initialTab?: StorefrontTab }> = ({
       <BottomTabNav
         activeTab={activeTab}
         onSelectTab={switchTab}
-        bagCount={bagCount}
         ordersCount={orders.length}
+        customerUser={customerUser}
       />
 
       <ProductDetailModal
         product={inspectedProduct}
         inBagQuantity={inspectedProduct ? bagQuantities[inspectedProduct.id] ?? 0 : 0}
+        isWishlisted={inspectedProduct ? wishlistIds.includes(inspectedProduct.id) : false}
+        onToggleWishlist={handleToggleWishlist}
         onClose={() => setInspectedProduct(null)}
         onAddToBag={handleAddToBag}
       />
