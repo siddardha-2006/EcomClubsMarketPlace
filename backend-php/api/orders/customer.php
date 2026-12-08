@@ -35,6 +35,10 @@ function placeCustomerOrders(PDO $pdo, string $userId): never
         jsonError('Delivery type must be either in_campus or outside_campus.', 422);
     }
 
+    if ($deliveryType === 'outside_campus') {
+        jsonError('Out of campus deliveries are currently not available.', 422);
+    }
+
     $shippingAddress = trim((string) ($input['shipping_address'] ?? ''));
     $contactPhone = trim((string) ($input['contact_phone'] ?? ''));
     $campusPickupNote = trim((string) ($input['campus_pickup_note'] ?? ''));
@@ -221,6 +225,10 @@ function updateCustomerDeliveryDetails(PDO $pdo, string $userId): never
     $deliveryType = trim((string) ($input['delivery_type'] ?? $existing['delivery_type']));
     if (!in_array($deliveryType, OrderService::ALLOWED_DELIVERY_TYPES, true)) {
         jsonError('Invalid delivery_type.', 422);
+    }
+
+    if ($deliveryType === 'outside_campus') {
+        jsonError('Out of campus deliveries are currently not available.', 422);
     }
 
     $shippingAddress = array_key_exists('shipping_address', $input)

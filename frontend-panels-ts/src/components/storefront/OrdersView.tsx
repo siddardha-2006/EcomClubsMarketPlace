@@ -75,7 +75,6 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
   const [openTrackingIds, setOpenTrackingIds] = useState<Record<string, boolean>>({});
   const [editingOrderId, setEditingOrderId] = useState<string | null>(null);
   const [editType, setEditType] = useState<OrderDeliveryType>('in_campus');
-  const [editAddress, setEditAddress] = useState('');
   const [editPhone, setEditPhone] = useState('');
   const [editCampusNote, setEditCampusNote] = useState('');
   const [editError, setEditError] = useState<string | null>(null);
@@ -88,7 +87,6 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
   const startAdjustDelivery = (order: Order) => {
     setEditingOrderId(order.id);
     setEditType(order.delivery_type);
-    setEditAddress(order.shipping_address);
     setEditPhone(order.contact_phone);
     setEditCampusNote(order.campus_pickup_note);
     setEditError(null);
@@ -98,14 +96,10 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
     e.preventDefault();
     setEditError(null);
     if (editType === 'outside_campus') {
-      if (editAddress.trim().length < 6) {
-        setEditError('Please provide your full shipping address.');
-        return;
-      }
-      if (editPhone.trim().length < 7) {
-        setEditError('Please provide a valid contact phone number.');
-        return;
-      }
+      setEditError(
+        'Out of campus deliveries are currently not available. Please choose In Campus pickup.'
+      );
+      return;
     }
 
     setSavingEdit(true);
@@ -113,7 +107,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
       const res = await updateCustomerOrderDelivery({
         id: orderId,
         delivery_type: editType,
-        shipping_address: editAddress.trim(),
+        shipping_address: '',
         contact_phone: editPhone.trim(),
         campus_pickup_note: editCampusNote.trim(),
       });
@@ -462,23 +456,17 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                             />
                           </div>
                         ) : (
-                          <div className="space-y-3">
-                            <textarea
-                              rows={2}
-                              value={editAddress}
-                              onChange={(e) => setEditAddress(e.target.value)}
-                              placeholder="Full shipping address"
-                              required
-                              className="w-full border border-[#0A0A0A]/20 px-3 py-2 text-xs text-[#0A0A0A] focus:border-[#0A0A0A] focus:outline-none"
-                            />
-                            <input
-                              type="tel"
-                              value={editPhone}
-                              onChange={(e) => setEditPhone(e.target.value)}
-                              placeholder="Contact phone number"
-                              required
-                              className="w-full border border-[#0A0A0A]/20 px-3 py-2 text-xs text-[#0A0A0A] focus:border-[#0A0A0A] focus:outline-none"
-                            />
+                          <div
+                            role="alert"
+                            className="border border-[#0A0A0A] bg-[#F7F7F7] px-3.5 py-3 text-xs text-[#0A0A0A]"
+                          >
+                            <p className="font-semibold uppercase tracking-[0.06em]">
+                              Out of Campus Delivery Unavailable
+                            </p>
+                            <p className="mt-1 text-[#525252]">
+                              Out of campus deliveries are currently not available. Please keep{' '}
+                              <strong className="text-[#0A0A0A]">In Campus</strong> pickup.
+                            </p>
                           </div>
                         )}
 
@@ -492,8 +480,8 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                           </button>
                           <button
                             type="submit"
-                            disabled={savingEdit}
-                            className="bg-[#0A0A0A] px-4 py-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-[#FFFFFF] disabled:opacity-50"
+                            disabled={savingEdit || editType === 'outside_campus'}
+                            className="bg-[#0A0A0A] px-4 py-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-[#FFFFFF] disabled:cursor-not-allowed disabled:opacity-45"
                           >
                             {savingEdit ? 'Saving…' : 'Save Preference'}
                           </button>

@@ -59,9 +59,10 @@ Consolidated functional, design, security, and operational requirements for **Ca
 - **Multi-Club Bag Splitting:** Placing an order with items from multiple clubs automatically groups items by `club_id` and creates one order per fulfilling club.
 - **Stock Integrity:** Order creation uses PostgreSQL row-level locking (`FOR UPDATE`) to ensure `status = 'published'` and `stock_quantity >= quantity`, decrementing stock atomically. Cancelling an order restores `stock_quantity`.
 - **Two Delivery Modes (`delivery_type`):**
-  1. **`in_campus`**: 5-step campus timeline (`placed` → `confirmed` → `preparing` → `ready_for_pickup` → `completed`) with `campus_pickup_note` and `contact_phone`.
-  2. **`outside_campus`**: 5-step courier timeline (`placed` → `confirmed` → `preparing` → `shipped` → `completed`) with `shipping_address`, `contact_phone`, `courier_name`, and external **`delivery_tracking_url`**.
-- **Customer Adjustment Window:** While an order is in `placed` status, the customer can switch between `in_campus` and `outside_campus` and update shipping address / phone / pickup note in **My Orders**.
+  1. **`in_campus`**: Active — 5-step campus timeline (`placed` → `confirmed` → `preparing` → `ready_for_pickup` → `completed`) with `campus_pickup_note` and `contact_phone`.
+  2. **`outside_campus`**: **Currently restricted for new placements / preference switches** — selecting `Outside Campus` in `BagView` or `OrdersView` displays `"Out of campus deliveries are currently not available"` and disables submission (`customer.php` returns `422`). Historical `outside_campus` orders still render their 5-step courier timeline (`shipped` + `delivery_tracking_url`).
+- **Currency Formatting:** All Storefront and Admin monetary values display in Indian Rupees (`₹`, `en-IN` 2-decimal formatting).
+- **Customer Adjustment Window:** While an order is in `placed` status, the customer can update phone / pickup note for `in_campus` in **My Orders** (`outside_campus` currently restricted).
 - **Club Tracking Link Enforcement:** A `club_admin` cannot mark an `outside_campus` order as `shipped` without providing a valid `http(s)` `delivery_tracking_url` (`422` validation error).
 
 ---

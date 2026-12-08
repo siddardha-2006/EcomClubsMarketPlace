@@ -68,17 +68,21 @@ Important operational facts, non-obvious invariants, and gotchas for coding agen
    - Standard browsers block `requestFullscreen()` on open/reload before any user gesture; `Storefront.tsx` retries on genuine `click`/`keydown` events until entered once per visit, and `manifest.webmanifest` (`display: fullscreen`) provides true fullscreen for installed mobile Home Screen launches.
    - Keep `.sf-sticky-header`, `.sf-sticky-catalog-bar`, and `.sf-bottom-nav` tied to `--sf-fs-top`/`--sf-fs-side`/`--sf-fs-bottom` so fullscreen padding frames all 4 sides cleanly.
 
-4. **Database Latency (`ap-southeast-2` ~430ms RTT):**
+6. **Database Latency (`ap-southeast-2` ~430ms RTT):**
    - Remote Supabase queries have noticeable network roundtrip time from India/US local dev.
    - Keep reads consolidated in single PostgreSQL `json_build_object` / `json_agg` queries (like `public/storefront.php`, `admin/clubs.php`, `admin/users.php`, `admin/categories.php`) rather than issuing multiple sequential roundtrips.
    - If you ever switch Supabase from Session Pooler (`5432`) to Transaction Pooler (`6543`), check `PDO::ATTR_EMULATE_PREPARES` & `PDO::ATTR_PERSISTENT` in `backend-php/config/db.php` (PgBouncer transaction mode requires `ATTR_EMULATE_PREPARES => true` and prefers non-persistent serverless connections).
 
-5. **Order Status & Tracking Constraints:**
+7. **Order Status, Tracking & Delivery Restrictions:**
    - Valid statuses: `placed`, `confirmed`, `preparing`, `ready_for_pickup`, `shipped`, `completed`, `cancelled`.
-   - Customers can switch `delivery_type` (`in_campus` ↔ `outside_campus`) and edit contact/address/pickup note **only** while `status === 'placed'`.
+   - `outside_campus` deliveries are **currently restricted** in both UI (`BagView.tsx`, `OrdersView.tsx`) and API (`backend-php/api/orders/customer.php` returns `422` `"Out of campus deliveries are currently not available."`). Historical `outside_campus` orders remain viewable in My Orders & Club Orders.
    - Club admins **must** provide a valid `http(s)` `delivery_tracking_url` before setting an `outside_campus` order to `shipped`.
    - Cancelling a non-cancelled order atomically restores `order_items.quantity` to `products.stock_quantity`.
 
-6. **Google Drive Image Rules:**
+8. **Currency & Git Author Invariants:**
+   - All frontend prices use INR `₹` (`en-IN` 2-decimal formatting).
+   - Repo-local Git config is pinned to `siddardha-2006 <242771672+siddardha-2006@users.noreply.github.com>` so commits attribute to `siddardha-2006`.
+
+9. **Google Drive Image Rules:**
    - Drive links must be file links shared as *Anyone with the link → Viewer*; `/folders/` links are rejected cleanly.
    - Always wire `onError={handleDriveImageError}` alongside normalized URLs (`https://drive.google.com/thumbnail?id=<ID>&sz=w1200`).

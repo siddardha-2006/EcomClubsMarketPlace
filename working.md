@@ -60,13 +60,13 @@ Defined in `frontend-panels-ts/src/utils/clubTheme.ts`, `frontend-panels-ts/tail
 
 ## 5. End-to-End Order & Tracking Flow
 1. **Checkout (`BagView.tsx` → `Storefront.tsx` → `POST /api/orders/customer.php`):**
-   - Customer selects `in_campus` (with `contact_phone` & optional `campus_pickup_note`) or `outside_campus` (requires `shipping_address` & `contact_phone`).
+   - Customer selects `in_campus` (with `contact_phone` & optional `campus_pickup_note`). Selecting `outside_campus` displays `"Out of campus deliveries are currently not available"` and disables checkout; `POST /api/orders/customer.php` also rejects `outside_campus` with HTTP `422`.
    - Backend begins a DB transaction, locks requested `products` rows (`FOR UPDATE`), verifies `published`, `c.is_active`, and `stock_quantity >= quantity`, groups items by `club_id`, creates one `orders` row (`CC-XXXXXX`) + `order_items` per club, and decrements `products.stock_quantity`.
 2. **Customer Tracking & Adjustment (`OrdersView.tsx` → `PATCH /api/orders/customer.php`):**
-   - Displays **My Orders** with a 5-step progress tracker tailored to `delivery_type`:
+   - Displays **My Orders** with a collapsible **Order Tracking** dropdown (`openTrackingIds`) revealing the 5-step progress tracker tailored to `delivery_type`:
      - `in_campus`: `placed` → `confirmed` → `preparing` → `ready_for_pickup` → `completed`.
-     - `outside_campus`: `placed` → `confirmed` → `preparing` → `shipped` → `completed` + prominent **Track Delivery** button opening `delivery_tracking_url`.
-   - While `status === 'placed'`, customer can switch `delivery_type` and update address, phone, or campus pickup note.
+     - `outside_campus` (existing orders): `placed` → `confirmed` → `preparing` → `shipped` → `completed` + prominent **Track Delivery** button opening `delivery_tracking_url`.
+   - While `status === 'placed'`, customer can adjust `in_campus` pickup note and phone (`outside_campus` selection displays the unavailable notice and blocks `PATCH` with HTTP `422`).
 3. **Club Maintenance (`ClubOrders.tsx` → `GET / PATCH /api/club/orders.php`):**
    - Club admins see only orders where `o.club_id = $auth['club_id']`.
    - Updating status to `shipped` on an `outside_campus` order requires a valid `http(s)` `delivery_tracking_url` (validated via `OrderService::validateDeliveryTrackingUrl()`, returning `422` if missing/invalid).

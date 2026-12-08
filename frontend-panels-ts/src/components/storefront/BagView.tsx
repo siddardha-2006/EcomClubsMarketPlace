@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  AlertCircle,
   ArrowRight,
   ImageOff,
   MapPin,
@@ -47,7 +48,6 @@ export const BagView: React.FC<BagViewProps> = ({
 }) => {
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
   const [deliveryType, setDeliveryType] = useState<OrderDeliveryType>('in_campus');
-  const [shippingAddress, setShippingAddress] = useState('');
   const [contactPhone, setContactPhone] = useState('');
   const [campusPickupNote, setCampusPickupNote] = useState('');
   const [localError, setLocalError] = useState<string | null>(null);
@@ -70,19 +70,15 @@ export const BagView: React.FC<BagViewProps> = ({
     setLocalError(null);
 
     if (deliveryType === 'outside_campus') {
-      if (shippingAddress.trim().length < 6) {
-        setLocalError('Please enter your full shipping address for outside-campus delivery.');
-        return;
-      }
-      if (contactPhone.trim().length < 7) {
-        setLocalError('Please enter a valid contact phone number.');
-        return;
-      }
+      setLocalError(
+        'Out of campus deliveries are currently not available. Please choose In Campus pickup.'
+      );
+      return;
     }
 
     await onPlaceOrder({
       delivery_type: deliveryType,
-      shipping_address: shippingAddress.trim(),
+      shipping_address: '',
       contact_phone: contactPhone.trim(),
       campus_pickup_note: campusPickupNote.trim(),
     });
@@ -326,36 +322,21 @@ export const BagView: React.FC<BagViewProps> = ({
                     </div>
                   </div>
                 ) : (
-                  <div className="space-y-3">
-                    <div>
-                      <label className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.08em] text-[#525252]">
-                        Full Shipping Address *
-                      </label>
-                      <textarea
-                        rows={3}
-                        value={shippingAddress}
-                        onChange={(e) => setShippingAddress(e.target.value)}
-                        placeholder="House / Street, City, State, PIN Code"
-                        required
-                        className="w-full border border-[#0A0A0A]/[0.18] bg-[#FFFFFF] px-3 py-2 text-xs text-[#0A0A0A] focus:border-[#0A0A0A] focus:outline-none"
-                      />
+                  <div
+                    role="alert"
+                    className="flex items-start gap-2.5 border border-[#0A0A0A] bg-[#FFFFFF] p-4 text-xs text-[#0A0A0A]"
+                  >
+                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#0A0A0A]" aria-hidden="true" />
+                    <div className="space-y-1">
+                      <p className="font-semibold uppercase tracking-[0.06em]">
+                        Out of Campus Delivery Unavailable
+                      </p>
+                      <p className="leading-relaxed text-[#525252]">
+                        Out of campus deliveries are currently not available. Please select{' '}
+                        <strong className="text-[#0A0A0A]">In Campus</strong> pickup to place your
+                        order.
+                      </p>
                     </div>
-                    <div>
-                      <label className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.08em] text-[#525252]">
-                        Contact Phone Number *
-                      </label>
-                      <input
-                        type="tel"
-                        value={contactPhone}
-                        onChange={(e) => setContactPhone(e.target.value)}
-                        placeholder="Required for courier delivery"
-                        required
-                        className="w-full border border-[#0A0A0A]/[0.18] bg-[#FFFFFF] px-3 py-2 text-xs text-[#0A0A0A] focus:border-[#0A0A0A] focus:outline-none"
-                      />
-                    </div>
-                    <p className="text-[11px] leading-relaxed text-[#525252]">
-                      The fulfilling club will attach a live courier tracking link once dispatched.
-                    </p>
                   </div>
                 )}
 
@@ -368,10 +349,14 @@ export const BagView: React.FC<BagViewProps> = ({
 
                 <button
                   type="submit"
-                  disabled={placingOrder}
-                  className="w-full bg-[#0A0A0A] px-4 py-3 text-[11px] font-semibold uppercase tracking-[0.1em] text-[#FFFFFF] transition-colors hover:bg-[#262626] disabled:opacity-50"
+                  disabled={placingOrder || deliveryType === 'outside_campus'}
+                  className="w-full bg-[#0A0A0A] px-4 py-3 text-[11px] font-semibold uppercase tracking-[0.1em] text-[#FFFFFF] transition-colors hover:bg-[#262626] disabled:cursor-not-allowed disabled:opacity-45"
                 >
-                  {placingOrder ? 'Placing Order…' : `Place Order — ${formatCurrency(subtotal)}`}
+                  {placingOrder
+                    ? 'Placing Order…'
+                    : deliveryType === 'outside_campus'
+                    ? 'Out of Campus Delivery Unavailable'
+                    : `Place Order — ${formatCurrency(subtotal)}`}
                 </button>
               </form>
             ) : (
