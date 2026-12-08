@@ -55,10 +55,18 @@ Important operational facts, non-obvious invariants, and gotchas for coding agen
 2. **Keep Admin Login Hidden From Storefront (`/`):**
    - Never add `/admin`, `/admin/login`, or "Admin Login" links inside Storefront navigation, footer, hero, or account views.
 
-3. **Apache `Authorization` Header & `$PORT` Rules (`backend-php/Dockerfile`):**
+3. **Apache `Authorization` Header, `ETag` CORS & `$PORT` Rules (`backend-php/`):**
    - `CGIPassAuth On` MUST stay inside `<Directory /var/www/html>` (top-level causes Apache `AH00526` startup crash).
    - `SetEnvIf Authorization "(.*)" HTTP_AUTHORIZATION=$1` guarantees Bearer JWT tokens reach PHP under Apache.
    - `backend-php/index.php` exists specifically so `GET /` returns `200 OK` JSON instead of Apache `403 Forbidden`.
+   - `cors.php` explicitly allows `If-None-Match` and exposes `ETag` so conditional `304` checks work cross-origin from Vercel to Render.
+
+4. **ProductModal Form Reset Invariant (`ProductModal.tsx`):**
+   - Never pass an inline default `= []` array literal to props included in a `useEffect` dependency array (`EMPTY_CLUBS` must be used), and keep form-reset dependencies strictly at `[isOpen, product?.id]` so typing inside Club Admin never clears inputs.
+
+5. **Fullscreen & Browser Limits (`Storefront.tsx` & `index.css`):**
+   - Standard browsers block `requestFullscreen()` on open/reload before any user gesture; `Storefront.tsx` retries on genuine `click`/`keydown` events until entered once per visit, and `manifest.webmanifest` (`display: fullscreen`) provides true fullscreen for installed mobile Home Screen launches.
+   - Keep `.sf-sticky-header`, `.sf-sticky-catalog-bar`, and `.sf-bottom-nav` tied to `--sf-fs-top`/`--sf-fs-side`/`--sf-fs-bottom` so fullscreen padding frames all 4 sides cleanly.
 
 4. **Database Latency (`ap-southeast-2` ~430ms RTT):**
    - Remote Supabase queries have noticeable network roundtrip time from India/US local dev.

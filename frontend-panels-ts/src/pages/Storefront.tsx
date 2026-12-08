@@ -1,11 +1,11 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, Check } from 'lucide-react';
 import {
   CUSTOMER_TOKEN_STORAGE_KEY,
   CUSTOMER_USER_STORAGE_KEY,
   fetchCurrentCustomer,
   fetchCustomerOrders,
-  fetchPublicStorefront,
+  fetchPublicStorefrontConditional,
   placeCustomerOrders,
 } from '../api/apiClient';
 import { AccountView } from '../components/storefront/AccountView';
@@ -33,7 +33,8 @@ import type {
 
 const BAG_STORAGE_KEY = 'campus_clubs_storefront_bag_v1';
 const WISHLIST_STORAGE_KEY = 'campus_clubs_storefront_wishlist_v1';
-const STOREFRONT_CACHE_KEY = 'campus_clubs_storefront_swr_v1';
+const STOREFRONT_CACHE_KEY = 'campus_clubs_storefront_swr_v2';
+const AUTO_SYNC_INTERVAL_MS = 20000;
 
 function readInitialWishlist(): string[] {
   try {
@@ -50,11 +51,13 @@ interface CachedStorefront {
   clubs: PublicClub[];
   categories: PublicCategory[];
   products: Product[];
+  etag?: string | null;
+  savedAt?: number;
 }
 
 function readCachedStorefront(): CachedStorefront | null {
   try {
-    const raw = sessionStorage.getItem(STOREFRONT_CACHE_KEY);
+    const raw = localStorage.getItem(STOREFRONT_CACHE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as CachedStorefront;
     if (!parsed || !Array.isArray(parsed.clubs) || !Array.isArray(parsed.products)) {
@@ -323,20 +326,66 @@ export const Storefront: React.FC<{ initialTab?: StorefrontTab }> = ({
     void loadCustomerOrders();
   }, [loadCustomerOrders]);
 
-  const loadStorefront = useCallback(async (background = false) => {
+  const etagRef = useRef<string | null>(initialCache?.etag ?? null);
+  const lastSyncAtRef = useRef<number>(0);
+  const syncInFlightRef = useRef<boolean>(false);
+  const hasLoadedOnceRef = useRef<boolean>(Boolean(initialCache));
+  const knownProductIdsRef = useRef<Set<string>>(
+    new Set((initialCache?.products ?? []).map((p) => p.id))
+  );
+
+  const loadStorefront = useCallback(async (background = false, force = false) => {
+    if (syncInFlightRef.current) return;
+    if (background && !force && Date.now() - lastSyncAtRef.current < 4000) {
+      return;
+    }
+
+    syncInFlightRef.current = true;
     if (!background) {
       setLoading(true);
     }
     setError(null);
     try {
-      const data = await fetchPublicStorefront();
+      const result = await fetchPublicStorefrontConditional({}, etagRef.current);
+      lastSyncAtRef.current = Date.now();
+
+      if (result.notModified || !result.data) {
+        return;
+      }
+
+      const data = result.data;
+      const nextIds = new Set(data.products.map((p) => p.id));
+      const addedCount = hasLoadedOnceRef.current
+        ? data.products.filter((p) => !knownProductIdsRef.current.has(p.id)).length
+        : 0;
+
+      knownProductIdsRef.current = nextIds;
+      hasLoadedOnceRef.current = true;
+      etagRef.current = result.etag ?? null;
+
       setClubs(data.clubs);
       setCategories(data.categories ?? []);
       setProducts(data.products);
+
       try {
-        sessionStorage.setItem(STOREFRONT_CACHE_KEY, JSON.stringify(data));
+        localStorage.setItem(
+          STOREFRONT_CACHE_KEY,
+          JSON.stringify({
+            clubs: data.clubs,
+            categories: data.categories ?? [],
+            products: data.products,
+            etag: result.etag ?? null,
+            savedAt: Date.now(),
+          })
+        );
       } catch {
-        // Ignore sessionStorage errors
+        // Ignore localStorage quota issues
+      }
+
+      if (background && addedCount > 0) {
+        setToastMessage(
+          addedCount === 1 ? '1 new drop added to catalog' : `${addedCount} new drops added`
+        );
       }
     } catch (err) {
       if (!background) {
@@ -345,13 +394,38 @@ export const Storefront: React.FC<{ initialTab?: StorefrontTab }> = ({
         );
       }
     } finally {
+      syncInFlightRef.current = false;
       setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    void loadStorefront(Boolean(initialCache));
+    void loadStorefront(Boolean(initialCache), true);
   }, [loadStorefront, initialCache]);
+
+  // Automatic live updates without manual page refresh: poll when visible + sync on focus/unlock/reconnect
+  useEffect(() => {
+    const syncWhenVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void loadStorefront(true);
+        if (customerToken) {
+          void loadCustomerOrders();
+        }
+      }
+    };
+
+    const intervalId = window.setInterval(syncWhenVisible, AUTO_SYNC_INTERVAL_MS);
+    document.addEventListener('visibilitychange', syncWhenVisible);
+    window.addEventListener('focus', syncWhenVisible);
+    window.addEventListener('online', syncWhenVisible);
+
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', syncWhenVisible);
+      window.removeEventListener('focus', syncWhenVisible);
+      window.removeEventListener('online', syncWhenVisible);
+    };
+  }, [loadStorefront, loadCustomerOrders, customerToken]);
 
   // Persist local pickup bag and reconcile against latest live product prices/stock
   useEffect(() => {

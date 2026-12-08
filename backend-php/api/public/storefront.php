@@ -105,7 +105,22 @@ SELECT json_build_object(
 $stmt = $pdo->prepare($sql);
 $stmt->execute($params);
 $payloadJson = (string) ($stmt->fetchColumn() ?: '{"clubs":[],"categories":[],"products":[]}');
+$etag = '"' . md5($payloadJson) . '"';
 
-header('Cache-Control: no-store');
+header('ETag: ' . $etag);
+header('Cache-Control: public, max-age=0, must-revalidate');
+
+$ifNoneMatch = trim((string) ($_SERVER['HTTP_IF_NONE_MATCH'] ?? ''));
+if ($ifNoneMatch !== '') {
+    $candidates = array_map('trim', explode(',', $ifNoneMatch));
+    foreach ($candidates as $candidate) {
+        $normalized = preg_replace('/^W\//', '', $candidate);
+        if ($normalized === $etag || $normalized === '*') {
+            http_response_code(304);
+            exit;
+        }
+    }
+}
+
 echo '{"success":true,"data":' . $payloadJson . '}';
 exit;

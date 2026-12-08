@@ -41,12 +41,12 @@ EcomClubs/
 ├── database/
 │   └── schema.sql                       # Idempotent Postgres DDL, triggers & seed data
 ├── backend-php/
-│   ├── Dockerfile                       # php:8.3-apache + pdo_pgsql + Auth header pass
+│   ├── Dockerfile                       # php:8.3-apache + pdo_pgsql + opcache + gzip + Auth header pass
 │   ├── .dockerignore                    # Excludes .env and .DS_Store
 │   ├── .env.example                     # DB_*, JWT_*, CORS_ALLOWED_ORIGINS template
 │   ├── index.php                        # Root JSON health/status response (200 OK)
 │   ├── config/
-│   │   ├── cors.php                     # .env loader, CORS headers, jsonResponse/jsonError
+│   │   ├── cors.php                     # .env loader, CORS headers (+ If-None-Match / ETag), jsonResponse/jsonError
 │   │   └── db.php                       # Persistent PDO Postgres singleton (getDbConnection)
 │   ├── middleware/
 │   │   └── auth_guard.php               # HS256 JWT issue/verify + requireAuth(roles)
@@ -55,12 +55,14 @@ EcomClubs/
 │   │   ├── OrderService.php             # Order hydration, URL validator, CC-XXXXXX generator
 │   │   └── ProductService.php           # Global & club-scoped product CRUD
 │   └── api/
-│       ├── public/storefront.php
+│       ├── public/storefront.php        # Public catalog + ETag / 304 conditional responses
 │       ├── auth/{login.php, customer.php}
 │       ├── orders/customer.php
 │       ├── club/{profile.php, products.php, orders.php}
 │       └── admin/{clubs.php, users.php, categories.php, products.php}
 └── frontend-panels-ts/
+    ├── public/
+    │   └── manifest.webmanifest         # PWA fullscreen manifest (display: fullscreen)
     ├── vercel.json                      # BrowserRouter SPA rewrite -> /index.html
     ├── .env.example                     # VITE_API_BASE_URL & VITE_APP_MODE template
     ├── package.json                     # React 18, react-router-dom 6, Tailwind 3, Lucide, TS 5
@@ -68,7 +70,7 @@ EcomClubs/
     ├── vite.config.ts                   # Dev port 5173 + /api -> localhost:8000 proxy
     └── src/
         ├── App.tsx                      # Mode-aware Router (all | storefront | admin)
-        ├── api/apiClient.ts             # Typed API client for admin & customer tokens
+        ├── api/apiClient.ts             # Typed API client (+ conditional ETag storefront fetch)
         ├── context/AuthContext.tsx      # Admin JWT session + dynamic theme injection
         ├── types/models.ts              # Shared TypeScript interfaces
         ├── utils/{clubTheme.ts, driveImage.ts}
@@ -76,7 +78,7 @@ EcomClubs/
         │   ├── common/{ConfirmDialog, Loader3D, ProductTable, ProtectedRoute}.tsx
         │   ├── forms/ProductModal.tsx
         │   ├── layout/{AdminShell, Sidebar, TopHeader}.tsx
-        │   └── storefront/{AccountView, BagView, BottomTabNav, CatalogView, ClubSquareCard, ClubsView, OrdersView, ProductCard, ProductDetailModal, StorefrontHeader, StorefrontHero, types}.tsx
+        │   └── storefront/{AccountView, BagView, BottomTabNav, CatalogView, ClubSquareCard, ClubsView, FeaturedCategoriesStrip, OrdersView, ProductCard, ProductDetailModal, StorefrontFooter, StorefrontHeader, StorefrontHero, types}.tsx
         └── pages/
             ├── Storefront.tsx           # Monochrome public storefront SPA
             ├── Login.tsx                # Maroon & White admin portal login

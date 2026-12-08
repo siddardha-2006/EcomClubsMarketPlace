@@ -30,15 +30,21 @@ Defined in `frontend-panels-ts/src/utils/clubTheme.ts`, `frontend-panels-ts/tail
 
 ---
 
-## 3. Public Storefront Data, Caching & Multi-Filter Drawer
-1. **Single-Roundtrip Storefront Fetch (`backend-php/api/public/storefront.php`):**
+## 3. Public Storefront Data, Caching, Auto-Sync & Multi-Filter Drawer
+1. **Single-Roundtrip Storefront Fetch + `ETag` (`backend-php/api/public/storefront.php`):**
    - Executes one PostgreSQL `json_build_object` query returning `{ clubs, categories, products }` for active clubs and `'published'` products.
-2. **Stale-While-Revalidate Client Cache (`Storefront.tsx`):**
-   - Reads `sessionStorage.getItem('campus_clubs_storefront_swr_v1')` immediately on mount so repeat visits render instantly without waiting for the ~430ms Supabase `ap-southeast-2` roundtrip, then refreshes silently in the background (`loadStorefront(true)`).
-3. **Bag Persistence & Reconciliation (`Storefront.tsx`):**
-   - `bag` persists to `localStorage` (`campus_clubs_storefront_bag_v1`). Whenever fresh `products` arrive, quantities automatically clamp to `fresh.stock_quantity` and sold-out items are pruned.
-4. **Filter Side Panel (`CatalogView.tsx`):**
-   - Clicking **Filters** opens a right-hand drawer holding draft state (`draftClubSlug`, `draftCategorySlugs`, `draftSubcategories`). Toggling multiple categories/subcategories does not re-filter the grid until the user clicks **Confirm**, which calls `onApplyFilters` and closes the drawer.
+   - Computes `ETag: "<md5>"`, sets `Cache-Control: public, max-age=0, must-revalidate`, and responds `304 Not Modified` when `If-None-Match` matches (`cors.php` allows `If-None-Match` and exposes `ETag`).
+2. **Instant `localStorage` SWR + Automatic Live Sync (`Storefront.tsx` & `apiClient.ts`):**
+   - Reads `localStorage.getItem('campus_clubs_storefront_swr_v2')` immediately on mount so returning users see cached products/clubs/categories instantly across tab closes.
+   - `fetchPublicStorefrontConditional` sends `If-None-Match` (`cache: 'no-cache'`). React polls every `20s` while `document.visibilityState === 'visible'` and also revalidates silently on `visibilitychange`, `focus`, and `online` events, updating products in place and displaying a toast when new drops appear.
+3. **Bag & Wishlist Persistence (`Storefront.tsx`):**
+   - `bag` persists to `localStorage` (`campus_clubs_storefront_bag_v1`) and clamps quantities / prunes sold-out items against fresh product syncs.
+   - `wishlistIds` persists to `localStorage` (`campus_clubs_storefront_wishlist_v1`).
+4. **Carousels, Filter Side Panel & Fullscreen Framing:**
+   - `FeaturedCategoriesStrip.tsx` uses a `requestAnimationFrame` float accumulator to scroll smoothly across a duplicated track while seamlessly wrapping manual swipes/drags (`scrollLeft >= scrollWidth / 2`).
+   - `StorefrontHero.tsx` auto-swipes every `2.6s` and supports touch-swipe (`touch-pan-y` axis lock) + pointer drag gestures.
+   - `CatalogView.tsx` stages multi-category/club/subcategory edits inside a slide-over drawer until **Confirm** is pressed, alongside client-side sorting and `Saved` wishlist filtering.
+   - Fullscreen state (`.sf-fullscreen-active`, `:fullscreen`, `@media (display-mode: fullscreen)`) drives `--sf-fs-top`, `--sf-fs-side`, and `--sf-fs-bottom` CSS tokens so sticky headers, catalog bars, and `BottomTabNav` sit inside a 4-sided bordered frame clear of phone notches/cutouts.
 
 ---
 

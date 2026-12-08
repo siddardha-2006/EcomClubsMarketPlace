@@ -3,7 +3,7 @@
 Chronological record of conversations, architectural decisions, bug fixes, and implemented features completed for **Campus Club E-Commerce (`EcomClubsMarketPlace`)** so any future coding agent has complete context.
 
 > **Repository:** `https://github.com/siddardha-2006/EcomClubsMarketPlace.git` (`main`)  
-> **Last Updated:** 2026-12-07
+> **Last Updated:** 2026-12-08
 
 ---
 
@@ -82,3 +82,24 @@ Chronological record of conversations, architectural decisions, bug fixes, and i
   - `frontend-panels-ts/vercel.json` (SPA rewrite `/(.*) -> /index.html`).
   - `frontend-panels-ts/src/App.tsx` (`VITE_APP_MODE` support: `'all'`, `'storefront'`, `'admin'`).
 - **GitHub & Render Verification:** Authenticated `gh` as `siddardha-2006`, pushed `main` (`6fb8130`) to `https://github.com/siddardha-2006/EcomClubsMarketPlace.git`, and verified live Render deployment at `https://clubsmarketbackend.onrender.com` (`/api/public/storefront.php` `200 OK`, JWT `Authorization` passthrough verified).
+
+---
+
+## 8. Mobile Storefront Refinement, Bug Fixes & Live Sync (2026-12-08)
+- **Mobile UI Adaptation (`elanclothing.in` patterns):**
+  - Updated `StorefrontHeader.tsx` with a rotating `#0A0A0A` top announcement bar, centered mobile wordmark, expandable inline search bar, and slide-out mobile navigation drawer (keeping admin routes completely hidden).
+  - Updated `StorefrontHero.tsx` to a product-first full-bleed mobile hero (`lg:hidden`) with continuous `.sf-kenburns` image motion, `2.6s` auto-swipe carousel, horizontal touch-swipe & desktop pointer-drag gestures, and `.sf-slide-progress` bar.
+  - Added `FeaturedCategoriesStrip.tsx` directly under Hero with `requestAnimationFrame` infinite auto-scroll plus touch-swipe, wheel, and pointer-drag support.
+  - Added inline category switcher tabs (`All` + categories) to Home **New & Popular** in `Storefront.tsx`, persisted Wishlist (`campus_clubs_storefront_wishlist_v1`) across cards/modal/catalog, Catalog sorting (`featured`, `newest`, `price_asc`, `price_desc`), and `StorefrontFooter.tsx` (3-card value strip + collapsible mobile accordions).
+- **Navbar Slot Reordering:**
+  - `BottomTabNav.tsx`: Replaced `Bag` with **`My Orders`** (slot 4) and moved **`Profile`** (`account`, with customer avatar support) into slot 5.
+  - `StorefrontHeader.tsx`: Removed Profile from the top navbar, placed **`Bag`** in Profile's slot, and moved **`Search`** into Bag's rightmost slot.
+- **Collapsible My Orders Tracking Dropdown:** Updated `OrdersView.tsx` so order cards stay compact with items visible and the **Order Tracking** timeline/controls open only when the user taps the **`Order Tracking`** dropdown (`openTrackingIds`, no auto-expand on load).
+- **Fullscreen Framing & Mobile Activation Fix:**
+  - Added `frontend-panels-ts/public/manifest.webmanifest` (`display: "fullscreen"`) and mobile standalone meta tags in `index.html`.
+  - Updated `Storefront.tsx` to attempt fullscreen on mount and retry on real `click`/`keydown` gestures until entered once per load (fixing scroll `touchend` rejection on Android Chrome), without any visible fullscreen button.
+  - Added `--sf-fs-top`, `--sf-fs-side`, `--sf-fs-bottom` tokens and `.sf-fs-frame` 4-sided bezel cushions + monochrome border in `index.css` & `Storefront.tsx`, offsetting sticky header (`sf-sticky-header`), catalog bar (`sf-sticky-catalog-bar`), and `BottomTabNav` (`sf-bottom-nav`) cleanly in fullscreen.
+- **Club Admin Input Bug Fix (`ProductModal.tsx`):** Fixed `clubs = []` creating a new array reference on every keystroke when omitted by `ClubProducts.tsx`, which triggered form reset on every character typed; replaced with `EMPTY_CLUBS` constant and narrowed reset dependencies to `[isOpen, product?.id]`.
+- **Speed & Automatic Product Sync:**
+  - Added `ETag` / `304 Not Modified` conditional validation in `storefront.php`, exposed `ETag` & allowed `If-None-Match` in `cors.php`, enabled PHP `opcache` + Apache `mod_deflate` (`gzip`) in `backend-php/Dockerfile`, and added Drive `preconnect` tags in `index.html`.
+  - Upgraded `Storefront.tsx` SWR cache (`campus_clubs_storefront_swr_v2`) from `sessionStorage` to `localStorage` and added `fetchPublicStorefrontConditional` (`apiClient.ts`) with `20s` visible-tab polling + `visibilitychange`/`focus`/`online` background sync and new-drop toasts.

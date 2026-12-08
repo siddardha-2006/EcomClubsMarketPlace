@@ -332,6 +332,12 @@ export async function updateProduct(
   });
 }
 
+export interface StorefrontFetchResult {
+  notModified: boolean;
+  data?: PublicStorefrontData;
+  etag?: string | null;
+}
+
 export async function fetchPublicStorefront(filters: { club_slug?: string; search?: string } = {}): Promise<PublicStorefrontData> {
   const params = new URLSearchParams();
   if (filters.club_slug) {
@@ -343,6 +349,53 @@ export async function fetchPublicStorefront(filters: { club_slug?: string; searc
   const qs = params.toString();
   const url = qs ? `/api/public/storefront.php?${qs}` : '/api/public/storefront.php';
   return request<PublicStorefrontData>(url, { method: 'GET' });
+}
+
+export async function fetchPublicStorefrontConditional(
+  filters: { club_slug?: string; search?: string } = {},
+  ifNoneMatch?: string | null
+): Promise<StorefrontFetchResult> {
+  const params = new URLSearchParams();
+  if (filters.club_slug) {
+    params.set('club_slug', filters.club_slug);
+  }
+  if (filters.search?.trim()) {
+    params.set('search', filters.search.trim());
+  }
+  const qs = params.toString();
+  const url = qs ? `/api/public/storefront.php?${qs}` : '/api/public/storefront.php';
+
+  const headers = new Headers();
+  if (ifNoneMatch) {
+    headers.set('If-None-Match', ifNoneMatch);
+  }
+
+  const response = await fetch(`${API_BASE_URL}${url}`, {
+    method: 'GET',
+    headers,
+    cache: 'no-cache',
+  });
+
+  if (response.status === 304) {
+    return { notModified: true, etag: response.headers.get('ETag') ?? ifNoneMatch ?? null };
+  }
+
+  let payload: ApiResponse<PublicStorefrontData> | null = null;
+  try {
+    payload = (await response.json()) as ApiResponse<PublicStorefrontData>;
+  } catch {
+    throw new ApiError(`Server returned an unexpected response (${response.status}).`, response.status);
+  }
+
+  if (!response.ok || !payload.success || !payload.data) {
+    throw new ApiError(payload?.message || `Request failed with status ${response.status}.`, response.status);
+  }
+
+  return {
+    notModified: false,
+    data: payload.data,
+    etag: response.headers.get('ETag'),
+  };
 }
 
 export async function deleteProduct(scope: PanelScope, id: string): Promise<{ deleted_id: string }> {

@@ -20,12 +20,17 @@ Consolidated functional, design, security, and operational requirements for **Ca
 
 ## 2. Public Storefront Requirements (`/`)
 - **Theme & Typography:** Strict monochrome black-and-white (`#FFFFFF`, `#0A0A0A`, `#F7F7F7`), editorial aesthetic (`Cormorant Garamond` serif + `Inter` sans) — club admin color themes must **never** bleed into `/`.
-- **Mobile-First Navigation:** Sticky top bar (`StorefrontHeader`) + fixed bottom tab navigation (`BottomTabNav`: Home, Catalog, Clubs, Bag, My Orders) with smooth transitions (`sf-tab-enter`).
-- **Home Page:** Concise platform introduction + Spotlight hero (`is_spotlight` products) + spacious **Highlighted Drops** (`is_highlighted` products) + **Browse by Category** index + **Active Campus Clubs** square grid.
+- **Mobile-First Navigation:**
+  - Top bar (`StorefrontHeader`): Rotating monochrome announcement bar, mobile hamburger slide-out drawer, centered `CAMPUS CLUBS` mobile wordmark, **Bag** icon with badge, and **Search** toggle (no Profile button or admin links on top bar).
+  - Fixed bottom tab navigation (`BottomTabNav`): `Home`, `Catalog`, `Clubs`, `My Orders`, and `Profile` (`account` avatar/icon) with smooth transitions (`sf-tab-enter`).
+- **Home Page:** Full-bleed swipeable & auto-advancing Spotlight mobile hero (`StorefrontHero`) + continuous auto-scrolling & swipeable **Featured Categories** strip (`FeaturedCategoriesStrip`) + live tabbed **New & Popular** showcase (`All` + categories) + **Active Campus Clubs** square grid + 3-pillar value strip & collapsible footer (`StorefrontFooter`).
 - **Clubs Section:** Square club cards (`ClubSquareCard`), **2 cards per row**, prominently showing club logos (`logo_url`) and clicking through to that club's catalog items.
-- **Catalog Filtering:**
-  - Multi-select category and subcategory filters + club filter + search bar.
-  - Categories/subcategories live inside a **slide-over Filter Side Panel** opened by a `Filters` button and applied when the user clicks **Confirm** (without horizontally dragging long pill lists).
+- **Catalog Filtering & Wishlist:**
+  - Multi-select category and subcategory filters + club filter + search bar + **Sort** (`Featured`, `Newest`, `Price: Low–High`, `Price: High–Low`) + persisted **Wishlist (`Saved`)** filter & `Heart` toggles.
+  - Categories/subcategories live inside a **slide-over Filter Side Panel** opened by a `Filter` button and applied when the user clicks **Confirm** (without horizontally dragging long pill lists).
+- **My Orders Dropdown:** Each order card shows header + ordered items cleanly, while **Order Tracking** opens strictly when the user taps the order's **Order Tracking** dropdown (`OrdersView`).
+- **Performance & Auto-Sync:** Returning users render cached catalog drops immediately from `localStorage` SWR, and open tabs automatically stay synced via `ETag`/`304` polling and focus/visibility revalidation without manual reload.
+- **Fullscreen Mobile Framing:** Supports PWA `display: fullscreen` (`manifest.webmanifest`), first-tap browser fullscreen, and 4-sided border padding + top safe-area clearance whenever fullscreen is active (no manual fullscreen button).
 - **Hidden Admin Login:** Admin login lives at `/admin/login` (or on a separate Vercel Admin domain when `VITE_APP_MODE=admin`) and is unlinked from Storefront UI components.
 
 ---
