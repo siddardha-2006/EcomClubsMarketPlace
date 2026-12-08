@@ -101,7 +101,7 @@ export const StorefrontHeader: React.FC<StorefrontHeaderProps> = ({
         <p className="mx-auto max-w-7xl truncate">{ANNOUNCEMENTS[tickerIdx]}</p>
       </div>
 
-      <header className="sticky top-0 z-30 border-b border-[#0A0A0A]/[0.12] bg-[#FFFFFF]/95 backdrop-blur-md">
+      <header className="sf-sticky-header sticky z-30 border-b border-[#0A0A0A]/[0.12] bg-[#FFFFFF]/95 backdrop-blur-md">
         <div className="mx-auto flex h-14 max-w-7xl items-center justify-between px-3 sm:px-6 lg:px-8">
           {/* Left: Mobile Hamburger | Desktop Wordmark */}
           <div className="flex items-center gap-1.5 sm:gap-3">

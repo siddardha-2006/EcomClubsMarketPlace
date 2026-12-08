@@ -203,7 +203,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
       </div>
 
       {/* Clean Sticky Search + Sort + Filter Drawer Trigger Bar */}
-      <div className="sticky top-14 z-20 -mx-4 border-b border-[#0A0A0A]/[0.12] bg-[#FFFFFF]/95 px-4 py-3 backdrop-blur-md sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8">
+      <div className="sf-sticky-catalog-bar sticky z-20 -mx-4 border-b border-[#0A0A0A]/[0.12] bg-[#FFFFFF]/95 px-4 py-3 backdrop-blur-md sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8">
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative min-w-[160px] flex-1">
             <Search

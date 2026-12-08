@@ -38,7 +38,7 @@ export const BottomTabNav: React.FC<BottomTabNavProps> = ({
   return (
     <nav
       aria-label="Storefront navigation"
-      className="pointer-events-none fixed inset-x-0 bottom-0 z-40 flex justify-center md:bottom-5 md:px-4"
+      className="sf-bottom-nav pointer-events-none fixed z-40 flex justify-center md:px-4"
     >
       <div className="pointer-events-auto pb-safe w-full border-t border-[#0A0A0A]/[0.12] bg-[#FFFFFF]/95 backdrop-blur-xl md:w-auto md:min-w-[540px] md:border md:border-[#0A0A0A]/[0.14] md:pb-1.5 md:shadow-[0_14px_38px_-12px_rgba(10,10,10,0.22)]">
         <div className="grid grid-cols-5 gap-1 px-1.5 py-1.5 md:py-0">

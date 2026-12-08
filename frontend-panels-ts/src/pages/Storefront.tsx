@@ -178,14 +178,19 @@ export const Storefront: React.FC<{ initialTab?: StorefrontTab }> = ({
   // Attempt fullscreen on open/reload and automatically on first real tap/click in mobile/desktop views
   useEffect(() => {
     const el = document.documentElement as FullscreenElement;
+    const standaloneMedia = window.matchMedia('(display-mode: fullscreen)');
     const supported = Boolean(
       typeof el.requestFullscreen === 'function' ||
         typeof el.webkitRequestFullscreen === 'function'
     );
 
-    if (!supported) return;
+    const updateFullscreenClass = () => {
+      const active = Boolean(getFullscreenElement()) || standaloneMedia.matches;
+      document.documentElement.classList.toggle('sf-fullscreen-active', active);
+      return active;
+    };
 
-    let completedThisLoad = Boolean(getFullscreenElement());
+    let completedThisLoad = updateFullscreenClass();
 
     const removeGestureListeners = () => {
       window.removeEventListener('click', handleFirstTap, true);
@@ -193,7 +198,8 @@ export const Storefront: React.FC<{ initialTab?: StorefrontTab }> = ({
     };
 
     const syncFullscreenState = () => {
-      if (getFullscreenElement()) {
+      const active = updateFullscreenClass();
+      if (active) {
         completedThisLoad = true;
         removeGestureListeners();
       }
@@ -208,6 +214,7 @@ export const Storefront: React.FC<{ initialTab?: StorefrontTab }> = ({
       void enterFullscreenSafely().then((entered) => {
         if (entered) {
           completedThisLoad = true;
+          updateFullscreenClass();
           removeGestureListeners();
         }
       });
@@ -215,22 +222,28 @@ export const Storefront: React.FC<{ initialTab?: StorefrontTab }> = ({
 
     document.addEventListener('fullscreenchange', syncFullscreenState);
     document.addEventListener('webkitfullscreenchange', syncFullscreenState);
+    standaloneMedia.addEventListener('change', syncFullscreenState);
 
-    void enterFullscreenSafely().then((entered) => {
-      if (entered) {
-        completedThisLoad = true;
-        return;
-      }
-      if (!completedThisLoad && !getFullscreenElement()) {
-        window.addEventListener('click', handleFirstTap, { capture: true, passive: true });
-        window.addEventListener('keydown', handleFirstTap, { capture: true, passive: true });
-      }
-    });
+    if (supported && !completedThisLoad) {
+      void enterFullscreenSafely().then((entered) => {
+        if (entered) {
+          completedThisLoad = true;
+          updateFullscreenClass();
+          return;
+        }
+        if (!completedThisLoad && !getFullscreenElement()) {
+          window.addEventListener('click', handleFirstTap, { capture: true, passive: true });
+          window.addEventListener('keydown', handleFirstTap, { capture: true, passive: true });
+        }
+      });
+    }
 
     return () => {
       removeGestureListeners();
       document.removeEventListener('fullscreenchange', syncFullscreenState);
       document.removeEventListener('webkitfullscreenchange', syncFullscreenState);
+      standaloneMedia.removeEventListener('change', syncFullscreenState);
+      document.documentElement.classList.remove('sf-fullscreen-active');
     };
   }, []);
 
@@ -639,7 +652,44 @@ export const Storefront: React.FC<{ initialTab?: StorefrontTab }> = ({
   ]);
 
   return (
-    <div className="min-h-dvh bg-[#FFFFFF] text-[#0A0A0A] selection:bg-[#0A0A0A] selection:text-[#FFFFFF]">
+    <div
+      className="min-h-dvh bg-[#FFFFFF] text-[#0A0A0A] selection:bg-[#0A0A0A] selection:text-[#FFFFFF]"
+      style={{
+        paddingTop: 'var(--sf-fs-top)',
+        paddingLeft: 'var(--sf-fs-side)',
+        paddingRight: 'var(--sf-fs-side)',
+        paddingBottom: 'var(--sf-fs-bottom)',
+      }}
+    >
+      {/* 4-sided outer cushion + crisp monochrome border shown only in fullscreen */}
+      <div aria-hidden="true" className="sf-fs-frame pointer-events-none">
+        <div
+          className="fixed inset-x-0 top-0 z-[31] bg-[#F7F7F7]"
+          style={{ height: 'var(--sf-fs-top)' }}
+        />
+        <div
+          className="fixed inset-x-0 bottom-0 z-[31] bg-[#F7F7F7]"
+          style={{ height: 'var(--sf-fs-bottom)' }}
+        />
+        <div
+          className="fixed inset-y-0 left-0 z-[31] bg-[#F7F7F7]"
+          style={{ width: 'var(--sf-fs-side)' }}
+        />
+        <div
+          className="fixed inset-y-0 right-0 z-[31] bg-[#F7F7F7]"
+          style={{ width: 'var(--sf-fs-side)' }}
+        />
+        <div
+          className="fixed z-[32] border border-[#0A0A0A]/25"
+          style={{
+            top: 'var(--sf-fs-top)',
+            left: 'var(--sf-fs-side)',
+            right: 'var(--sf-fs-side)',
+            bottom: 'var(--sf-fs-bottom)',
+          }}
+        />
+      </div>
+
       <StorefrontHeader
         onLogoClick={() => switchTab('home')}
         onOrdersClick={() => switchTab('orders')}
