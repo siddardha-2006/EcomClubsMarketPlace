@@ -34,6 +34,7 @@ export const ClubProducts: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
 
   const [categoryFilter, setCategoryFilter] = useState<string>('');
+  const [customizableFilter, setCustomizableFilter] = useState<'true' | 'false' | ''>('');
   const [statusFilter, setStatusFilter] = useState<ProductStatus | ''>('');
   const [search, setSearch] = useState<string>('');
 
@@ -75,6 +76,7 @@ export const ClubProducts: React.FC = () => {
       const res = await fetchProducts('club', {
         category_id: categoryFilter || undefined,
         status: statusFilter,
+        is_customizable: customizableFilter,
         search,
       });
       setProducts(res.products);
@@ -83,7 +85,7 @@ export const ClubProducts: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [categoryFilter, statusFilter, search]);
+  }, [categoryFilter, customizableFilter, statusFilter, search]);
 
   useEffect(() => {
     if (!search.trim()) {
@@ -253,7 +255,7 @@ export const ClubProducts: React.FC = () => {
 
         {/* Filter & Action Bar */}
         <div className="flex flex-col gap-3 rounded-xl border border-border-gray bg-white p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between">
-          <div className="grid flex-1 grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="grid flex-1 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <div className="relative">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-slate" />
               <input
@@ -276,6 +278,16 @@ export const ClubProducts: React.FC = () => {
                   {cat.name}
                 </option>
               ))}
+            </select>
+
+            <select
+              value={customizableFilter}
+              onChange={(e) => setCustomizableFilter(e.target.value as 'true' | 'false' | '')}
+              className="w-full rounded-lg border border-border-gray bg-white px-3 py-2 text-sm text-charcoal focus:border-maroon focus:outline-none focus:ring-2 focus:ring-maroon/20"
+            >
+              <option value="">All Product Types</option>
+              <option value="true">Customizable</option>
+              <option value="false">Non-Customizable</option>
             </select>
 
             <select

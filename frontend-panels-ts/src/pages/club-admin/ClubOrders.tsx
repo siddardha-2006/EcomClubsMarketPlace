@@ -8,6 +8,7 @@ import {
   Package,
   RefreshCw,
   Search,
+  Star,
   Truck,
   X,
 } from 'lucide-react';
@@ -86,6 +87,7 @@ export const ClubOrders: React.FC = () => {
   const [formCourierName, setFormCourierName] = useState('');
   const [formPickupNote, setFormPickupNote] = useState('');
   const [formClubNotes, setFormClubNotes] = useState('');
+  const [formDeliveryCode, setFormDeliveryCode] = useState('');
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -147,6 +149,7 @@ export const ClubOrders: React.FC = () => {
     setFormCourierName(order.courier_name ?? '');
     setFormPickupNote(order.campus_pickup_note ?? '');
     setFormClubNotes(order.club_notes ?? '');
+    setFormDeliveryCode('');
     setSaveError(null);
   };
 
@@ -172,6 +175,17 @@ export const ClubOrders: React.FC = () => {
       return;
     }
 
+    const trimmedDeliveryCode = formDeliveryCode.trim();
+    const needsDeliveryCode =
+      editingOrder.status !== 'completed' && formStatus === 'completed';
+
+    if (needsDeliveryCode && !/^\d{6}$/.test(trimmedDeliveryCode)) {
+      setSaveError(
+        'Please enter the customer\'s 6-digit delivery code to mark this order as Delivered / Completed.'
+      );
+      return;
+    }
+
     setSaving(true);
     setSaveError(null);
     try {
@@ -187,6 +201,7 @@ export const ClubOrders: React.FC = () => {
         campus_pickup_note:
           editingOrder.delivery_type === 'in_campus' ? formPickupNote.trim() : '',
         club_notes: formClubNotes.trim(),
+        ...(needsDeliveryCode ? { delivery_code: trimmedDeliveryCode } : {}),
       });
       const updated = res.order;
       setOrders((prev) => prev.map((o) => (o.id === updated.id ? updated : o)));
@@ -396,6 +411,56 @@ export const ClubOrders: React.FC = () => {
                             <p className="text-xs text-neutral-500">
                               Qty {item.quantity} × {formatPrice(item.unit_price)}
                             </p>
+                            {item.artist_name && (
+                              <p className="mt-1 text-xs font-semibold text-maroon">
+                                Artist: {item.artist_name}
+                              </p>
+                            )}
+                            {item.customization_note && (
+                              <p className="mt-1 whitespace-pre-line rounded border border-neutral-200 bg-white px-2 py-1 text-xs text-neutral-700">
+                                <span className="font-semibold">Customization:</span>{' '}
+                                {item.customization_note}
+                              </p>
+                            )}
+                            {item.reference_image_url && (
+                              <div className="mt-1.5 flex items-center gap-2">
+                                <img
+                                  src={item.reference_image_url}
+                                  alt="Customer reference"
+                                  referrerPolicy="no-referrer"
+                                  onError={handleDriveImageError}
+                                  className="h-9 w-9 shrink-0 rounded border border-neutral-200 object-cover bg-white"
+                                />
+                                <a
+                                  href={item.reference_image_url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 text-xs font-semibold text-maroon hover:underline"
+                                >
+                                  <span>Open Customer Reference Photo</span>
+                                  <ExternalLink className="h-3 w-3" />
+                                </a>
+                              </div>
+                            )}
+                            {item.product_rating != null && (
+                              <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] font-semibold text-maroon">
+                                <span className="inline-flex items-center gap-1">
+                                  <Star className="h-3 w-3 fill-current" />
+                                  Product: {item.product_rating}/5
+                                </span>
+                                {item.artist_rating != null && (
+                                  <span className="inline-flex items-center gap-1">
+                                    <Star className="h-3 w-3 fill-current" />
+                                    Artist: {item.artist_rating}/5
+                                  </span>
+                                )}
+                                {item.review_comment && (
+                                  <span className="font-normal text-neutral-600">
+                                    &ldquo;{item.review_comment}&rdquo;
+                                  </span>
+                                )}
+                              </div>
+                            )}
                           </div>
                           <span className="text-sm font-semibold text-neutral-800">
                             {formatPrice(item.quantity * item.unit_price)}
@@ -526,6 +591,30 @@ export const ClubOrders: React.FC = () => {
                   ))}
                 </select>
               </div>
+
+              {editingOrder.status !== 'completed' && formStatus === 'completed' && (
+                <div className="rounded-xl border border-maroon/30 bg-maroon-tint/50 p-3.5">
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-maroon">
+                    Customer 6-Digit Delivery Code *
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    required
+                    value={formDeliveryCode}
+                    onChange={(e) =>
+                      setFormDeliveryCode(e.target.value.replace(/\D+/g, '').slice(0, 6))
+                    }
+                    placeholder="Enter 6-digit code (e.g. 482910)"
+                    className="mt-1.5 w-full rounded-lg border border-maroon/30 bg-white px-3 py-2 font-mono text-base font-bold tracking-[0.22em] text-neutral-900 outline-none focus:border-maroon"
+                  />
+                  <p className="mt-1.5 text-xs text-neutral-600">
+                    Ask the customer to read out the 6-digit delivery code from their{' '}
+                    <strong>My Orders</strong> screen to confirm handover.
+                  </p>
+                </div>
+              )}
 
               {editingOrder.delivery_type === 'outside_campus' ? (
                 <>

@@ -13,6 +13,39 @@ export type OrderStatus =
   | 'completed'
   | 'cancelled';
 
+export interface Artist {
+  id: string;
+  club_id: string;
+  club_name?: string;
+  name: string;
+  specialty: string;
+  bio: string;
+  avatar_url: string | null;
+  artwork_urls: string[];
+  is_active?: boolean;
+  product_count?: number;
+  rating_avg?: number;
+  rating_count?: number;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface PublicArtist extends Artist {
+  club_name: string;
+  club_slug: string;
+  product_ids: string[];
+}
+
+export interface ArtistPayload {
+  id?: string;
+  name: string;
+  specialty: string;
+  bio: string;
+  avatar_url?: string | null;
+  artwork_urls: string[];
+  is_active?: boolean;
+}
+
 export interface OrderItem {
   id: string;
   product_id: string | null;
@@ -20,6 +53,31 @@ export interface OrderItem {
   thumbnail_url: string;
   unit_price: number;
   quantity: number;
+  artist_id?: string | null;
+  artist_name?: string;
+  customization_note?: string;
+  reference_image_url?: string | null;
+  product_rating?: number | null;
+  artist_rating?: number | null;
+  review_comment?: string;
+  rated_at?: string | null;
+}
+
+export interface SubmitItemRatingPayload {
+  order_item_id: string;
+  product_rating: number;
+  artist_rating?: number | null;
+  review_comment?: string;
+}
+
+export interface ProductReview {
+  id: string;
+  product_rating: number;
+  artist_rating: number | null;
+  artist_name: string;
+  review_comment: string;
+  reviewer_name: string;
+  created_at: string;
 }
 
 export interface Order {
@@ -42,13 +100,20 @@ export interface Order {
   delivery_tracking_url: string | null;
   courier_name: string;
   club_notes: string;
+  delivery_code?: string | null;
   items: OrderItem[];
   created_at: string;
   updated_at: string;
 }
 
 export interface PlaceOrderPayload {
-  items: Array<{ product_id: string; quantity: number }>;
+  items: Array<{
+    product_id: string;
+    quantity: number;
+    artist_id?: string | null;
+    customization_note?: string;
+    reference_image_url?: string | null;
+  }>;
   delivery_type: OrderDeliveryType;
   shipping_address?: string;
   contact_phone?: string;
@@ -152,6 +217,7 @@ export interface Product {
   title: string;
   slug: string;
   description: string;
+  original_price?: number | null;
   price: number;
   stock_quantity: number;
   status: ProductStatus;
@@ -159,6 +225,13 @@ export interface Product {
   image_urls: string[];
   is_spotlight?: boolean;
   is_highlighted?: boolean;
+  is_customizable?: boolean;
+  allow_reference_image?: boolean;
+  rating_avg?: number;
+  rating_count?: number;
+  recent_reviews?: ProductReview[];
+  artist_ids?: string[];
+  artists?: Artist[];
   created_by: string | null;
   created_at: string;
   updated_at: string;
@@ -177,6 +250,7 @@ export interface PublicStorefrontData {
   clubs: PublicClub[];
   categories: PublicCategory[];
   products: Product[];
+  artists?: PublicArtist[];
 }
 
 export interface ProductPayload {
@@ -186,12 +260,19 @@ export interface ProductPayload {
   subcategory?: string;
   title: string;
   description: string;
+  original_price?: number | null;
   price: number;
   stock_quantity: number;
   status: ProductStatus;
   image_urls: string[];
   is_spotlight?: boolean;
   is_highlighted?: boolean;
+  is_customizable?: boolean;
+  allow_reference_image?: boolean;
+  rating_avg?: number;
+  rating_count?: number;
+  recent_reviews?: ProductReview[];
+  artist_ids?: string[];
 }
 
 export interface ApiResponse<T> {

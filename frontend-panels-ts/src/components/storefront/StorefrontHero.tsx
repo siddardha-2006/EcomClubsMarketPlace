@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ArrowRight, ChevronLeft, ChevronRight, ImageOff } from 'lucide-react';
 import type { Product } from '../../types/models';
 import { handleDriveImageError } from '../../utils/driveImage';
-import { formatCurrency, getProductImages } from './types';
+import { formatCurrency, getDiscountMetrics, getProductImages } from './types';
 
 interface StorefrontHeroProps {
   featuredProducts: Product[];
@@ -57,6 +57,9 @@ export const StorefrontHero: React.FC<StorefrontHeroProps> = ({
   }, [featuredProducts.length, activeIndex, isPaused, isDragging]);
 
   const activeProduct = featuredProducts[activeIndex] ?? null;
+  const activeDiscount = activeProduct
+    ? getDiscountMetrics(activeProduct.price, activeProduct.original_price)
+    : null;
 
   const handlePrev = () => {
     if (featuredProducts.length <= 1) return;
@@ -138,7 +141,7 @@ export const StorefrontHero: React.FC<StorefrontHeroProps> = ({
       {/* MOBILE FIRST HERO — Continuous Auto-Swipe + Live Touch Swipe */}
       <div className="lg:hidden">
         <div
-          className="relative aspect-[4/5] max-h-[500px] w-full touch-pan-y overflow-hidden bg-[#0A0A0A] text-[#FFFFFF] select-none"
+          className="relative aspect-[4/4.2] max-h-[430px] w-full touch-pan-y overflow-hidden bg-[#0A0A0A] text-[#FFFFFF] select-none"
           onTouchStart={(e) => beginSwipe(e.touches[0].clientX, e.touches[0].clientY)}
           onTouchMove={(e) => moveSwipe(e.touches[0].clientX, e.touches[0].clientY)}
           onTouchEnd={endSwipe}
@@ -217,42 +220,51 @@ export const StorefrontHero: React.FC<StorefrontHeroProps> = ({
           {/* Bottom Content Overlay */}
           <div className="absolute inset-x-0 bottom-0 z-10 p-5">
             {activeProduct ? (
-              <div className="mb-3 inline-flex items-center gap-2 border border-[#FFFFFF]/25 bg-[#0A0A0A]/70 px-2.5 py-1 text-[10px] uppercase tracking-[0.08em] text-[#FFFFFF]/90 backdrop-blur-sm">
+              <div className="mb-3 inline-flex flex-wrap items-center gap-2 border border-[#FFFFFF]/25 bg-[#0A0A0A]/70 px-2.5 py-1 text-[10px] uppercase tracking-[0.08em] text-[#FFFFFF]/90 backdrop-blur-sm">
                 <span className="max-w-[160px] truncate">{activeProduct.title}</span>
                 <span>•</span>
+                {activeDiscount?.hasDiscount && (
+                  <span className="text-[#FFFFFF]/60 line-through tabular-nums">
+                    {formatCurrency(activeDiscount.originalPrice)}
+                  </span>
+                )}
                 <span className="font-semibold tabular-nums">
                   {formatCurrency(activeProduct.price)}
                 </span>
+                {activeDiscount?.hasDiscount && (
+                  <span className="bg-[#FFFFFF] px-1.5 py-0.5 text-[9px] font-bold text-[#0A0A0A] tabular-nums">
+                    -{activeDiscount.discountPercent}%
+                  </span>
+                )}
               </div>
             ) : null}
 
-            <h1 className="text-3xl font-semibold uppercase leading-[1.04] tracking-[-0.02em] text-[#FFFFFF]">
+            <h1 className="text-2xl font-semibold uppercase leading-[1.06] tracking-[-0.02em] text-[#FFFFFF] sm:text-3xl">
               CAMPUS CLUBS{' '}
               <span className="font-serif font-normal italic lowercase tracking-normal text-[#FFFFFF]/90">
                 edition
               </span>
             </h1>
 
-            <p className="mt-2 line-clamp-2 max-w-md text-xs leading-relaxed text-[#FFFFFF]/80">
-              Handcrafted creations by student clubs — reserve pieces for free campus pickup or
-              tracked courier delivery.
+            <p className="mt-1.5 line-clamp-2 max-w-md text-[11.5px] leading-relaxed text-[#FFFFFF]/80">
+              Handcrafted creations by student clubs — reserve pieces for free campus pickup.
             </p>
 
-            <div className="mt-4 flex flex-wrap items-center gap-2.5">
+            <div className="mt-3.5 flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={onBrowseCatalog}
-                className="inline-flex items-center gap-2 bg-[#FFFFFF] px-4 py-2.5 text-[10px] font-semibold uppercase tracking-[0.1em] text-[#0A0A0A]"
+                className="inline-flex items-center gap-1.5 bg-[#FFFFFF] px-3.5 py-2 text-[9.5px] font-semibold uppercase tracking-[0.1em] text-[#0A0A0A]"
               >
                 <span>Shop All Drops</span>
-                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                <ArrowRight className="h-3 w-3" aria-hidden="true" />
               </button>
 
               {activeProduct ? (
                 <button
                   type="button"
                   onClick={() => onInspectProduct(activeProduct)}
-                  className="border border-[#FFFFFF]/40 bg-[#0A0A0A]/60 px-4 py-2.5 text-[10px] font-medium uppercase tracking-[0.1em] text-[#FFFFFF] backdrop-blur-sm"
+                  className="border border-[#FFFFFF]/40 bg-[#0A0A0A]/60 px-3.5 py-2 text-[9.5px] font-medium uppercase tracking-[0.1em] text-[#FFFFFF] backdrop-blur-sm"
                 >
                   Quick View
                 </button>
@@ -260,7 +272,7 @@ export const StorefrontHero: React.FC<StorefrontHeroProps> = ({
                 <button
                   type="button"
                   onClick={onBrowseClubs}
-                  className="border border-[#FFFFFF]/40 bg-[#0A0A0A]/60 px-4 py-2.5 text-[10px] font-medium uppercase tracking-[0.1em] text-[#FFFFFF] backdrop-blur-sm"
+                  className="border border-[#FFFFFF]/40 bg-[#0A0A0A]/60 px-3.5 py-2 text-[9.5px] font-medium uppercase tracking-[0.1em] text-[#FFFFFF] backdrop-blur-sm"
                 >
                   Browse Clubs
                 </button>
@@ -524,9 +536,23 @@ export const StorefrontHero: React.FC<StorefrontHeroProps> = ({
                       {activeProduct.title}
                     </h2>
                   </div>
-                  <p className="shrink-0 text-sm font-semibold text-[#0A0A0A] tabular-nums">
-                    {formatCurrency(activeProduct.price)}
-                  </p>
+                  <div className="shrink-0 text-right">
+                    <div className="flex items-baseline justify-end gap-2">
+                      {activeDiscount?.hasDiscount && (
+                        <span className="text-xs text-[#737373] line-through tabular-nums">
+                          {formatCurrency(activeDiscount.originalPrice)}
+                        </span>
+                      )}
+                      <p className="text-sm font-semibold text-[#0A0A0A] tabular-nums">
+                        {formatCurrency(activeProduct.price)}
+                      </p>
+                    </div>
+                    {activeDiscount?.hasDiscount && (
+                      <span className="mt-1 inline-block bg-[#0A0A0A] px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-[0.08em] text-[#FFFFFF] tabular-nums">
+                        {activeDiscount.discountPercent}% OFF · Save {formatCurrency(activeDiscount.savingsAmount)}
+                      </span>
+                    )}
+                  </div>
                 </div>
 
                 <div className="mt-4 flex items-center justify-between gap-4">

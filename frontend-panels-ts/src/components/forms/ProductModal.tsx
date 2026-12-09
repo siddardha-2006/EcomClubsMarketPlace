@@ -1,7 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ImagePlus, Link2, Plus, Sparkles, Star, Trash2, X } from 'lucide-react';
-import { createProduct, fetchCategories, updateProduct, type PanelScope } from '../../api/apiClient';
-import type { Category, Club, Product, ProductStatus } from '../../types/models';
+import { ImagePlus, Link2, Palette, Plus, Sparkles, Star, Trash2, X } from 'lucide-react';
+import {
+  createProduct,
+  fetchCategories,
+  fetchClubArtists,
+  updateProduct,
+  type PanelScope,
+} from '../../api/apiClient';
+import type { Artist, Category, Club, Product, ProductStatus } from '../../types/models';
 import { handleDriveImageError, normalizeImageUrl } from '../../utils/driveImage';
 import { Loader3D } from '../common/Loader3D';
 
@@ -42,11 +48,17 @@ export const ProductModal: React.FC<ProductModalProps> = ({
   const [subcategory, setSubcategory] = useState<string>('');
   const [title, setTitle] = useState<string>('');
   const [description, setDescription] = useState<string>('');
+  const [originalPrice, setOriginalPrice] = useState<string>('');
   const [price, setPrice] = useState<string>('0.00');
   const [stockQuantity, setStockQuantity] = useState<string>('0');
   const [status, setStatus] = useState<ProductStatus>('draft');
   const [isSpotlight, setIsSpotlight] = useState<boolean>(false);
   const [isHighlighted, setIsHighlighted] = useState<boolean>(false);
+  const [isCustomizable, setIsCustomizable] = useState<boolean>(false);
+  const [allowReferenceImage, setAllowReferenceImage] = useState<boolean>(false);
+  const [selectedArtistIds, setSelectedArtistIds] = useState<string[]>([]);
+  const [clubArtists, setClubArtists] = useState<Artist[]>([]);
+  const [loadingArtists, setLoadingArtists] = useState<boolean>(false);
 
   const [imageInput, setImageInput] = useState<string>('');
   const [imageUrls, setImageUrls] = useState<string[]>([]);
@@ -81,11 +93,21 @@ export const ProductModal: React.FC<ProductModalProps> = ({
       setSubcategory(product.subcategory ?? '');
       setTitle(product.title);
       setDescription(product.description);
+      setOriginalPrice(
+        product.original_price !== null && product.original_price !== undefined
+          ? product.original_price.toFixed(2)
+          : ''
+      );
       setPrice(product.price.toFixed(2));
       setStockQuantity(String(product.stock_quantity));
       setStatus(product.status);
       setIsSpotlight(Boolean(product.is_spotlight));
       setIsHighlighted(Boolean(product.is_highlighted));
+      setIsCustomizable(Boolean(product.is_customizable));
+      setAllowReferenceImage(Boolean(product.allow_reference_image));
+      setSelectedArtistIds(
+        product.artist_ids ?? product.artists?.map((a) => a.id) ?? []
+      );
       const initialImages =
         product.image_urls?.length > 0
           ? product.image_urls
@@ -100,16 +122,55 @@ export const ProductModal: React.FC<ProductModalProps> = ({
       setSubcategory(defaultCat?.subcategories?.[0] ?? 'Other');
       setTitle('');
       setDescription('');
+      setOriginalPrice('');
       setPrice('0.00');
       setStockQuantity('10');
       setStatus('published');
       setIsSpotlight(false);
       setIsHighlighted(false);
+      setIsCustomizable(false);
+      setAllowReferenceImage(false);
+      setSelectedArtistIds([]);
       setImageUrls([]);
     }
     // Only reset form state when modal opens or the target product changes — never on background prop/array reference updates
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, product?.id]);
+
+  const targetArtistClubId = scope === 'admin' ? clubId : defaultClubId ?? '';
+
+  useEffect(() => {
+    if (!isOpen || !isCustomizable) {
+      return;
+    }
+    if (scope === 'admin' && !targetArtistClubId) {
+      setClubArtists([]);
+      return;
+    }
+
+    let cancelled = false;
+    setLoadingArtists(true);
+    fetchClubArtists(scope === 'admin' ? targetArtistClubId : undefined)
+      .then((res) => {
+        if (!cancelled) {
+          setClubArtists(res.artists ?? []);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setClubArtists([]);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setLoadingArtists(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, isCustomizable, scope, targetArtistClubId]);
 
   useEffect(() => {
     if (!isOpen || clubId || scope !== 'admin' || clubs.length === 0) return;
@@ -228,20 +289,43 @@ export const ProductModal: React.FC<ProductModalProps> = ({
       return;
     }
 
+    const parsedPrice = Number.parseFloat(price);
+    if (!Number.isFinite(parsedPrice) || parsedPrice < 0) {
+      setError('Selling / discounted price must be a valid non-negative number.');
+      return;
+    }
+
+    let parsedOriginalPrice: number | null = null;
+    if (originalPrice.trim() !== '') {
+      const candidate = Number.parseFloat(originalPrice);
+      if (!Number.isFinite(candidate) || candidate < 0) {
+        setError('Actual (slashed) price must be a valid non-negative number.');
+        return;
+      }
+      if (candidate < parsedPrice) {
+        setError('Actual (slashed) price must be greater than or equal to the selling price.');
+        return;
+      }
+      parsedOriginalPrice = candidate;
+    }
+
     setSubmitting(true);
     try {
       const basePayload = {
         ...(scope === 'admin'
           ? { club_id: clubId, is_spotlight: isSpotlight, is_highlighted: isHighlighted }
-          : {}),
+          : { allow_reference_image: isCustomizable ? allowReferenceImage : false }),
         category_id: categoryId || null,
         subcategory: subcategory.trim() || 'Other',
         title: title.trim(),
         description: description.trim(),
-        price: Number.parseFloat(price) || 0,
+        original_price: parsedOriginalPrice,
+        price: parsedPrice,
         stock_quantity: Number.parseInt(stockQuantity, 10) || 0,
         status,
         image_urls: finalImages,
+        is_customizable: isCustomizable,
+        artist_ids: isCustomizable ? selectedArtistIds : [],
       };
 
       const res =
@@ -260,9 +344,9 @@ export const ProductModal: React.FC<ProductModalProps> = ({
   const activePreviewUrl = imageUrls[previewIndex] ?? imageUrls[0] ?? null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 overflow-y-auto">
-      <div className="w-full max-w-4xl rounded-xl border border-border-gray bg-white shadow-xl my-8">
-        <div className="flex items-center justify-between border-b border-border-gray px-6 py-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3 sm:p-4">
+      <div className="flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-xl border border-border-gray bg-white shadow-xl">
+        <div className="flex shrink-0 items-center justify-between border-b border-border-gray px-6 py-4">
           <div>
             <h2 className="text-lg font-semibold text-charcoal">
               {isEditing ? 'Edit Product' : 'Add New Product'}
@@ -281,7 +365,8 @@ export const ProductModal: React.FC<ProductModalProps> = ({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-6 space-y-6">
+        <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
+          <div className="flex-1 space-y-6 overflow-y-auto p-6">
           {error && (
             <div className="rounded-lg border border-maroon/25 bg-maroon-tint px-4 py-3 text-sm text-maroon">
               {error}
@@ -298,7 +383,10 @@ export const ProductModal: React.FC<ProductModalProps> = ({
                   </label>
                   <select
                     value={clubId}
-                    onChange={(e) => setClubId(e.target.value)}
+                    onChange={(e) => {
+                      setClubId(e.target.value);
+                      setSelectedArtistIds([]);
+                    }}
                     required
                     className="w-full rounded-lg border border-border-gray bg-white px-3 py-2 text-sm text-charcoal focus:border-maroon focus:outline-none focus:ring-2 focus:ring-maroon/20"
                   >
@@ -381,10 +469,24 @@ export const ProductModal: React.FC<ProductModalProps> = ({
                 />
               </div>
 
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold uppercase tracking-wide text-charcoal mb-1.5">
-                    Price (₹)
+                    Actual Price (₹) <span className="font-normal text-muted-slate">(Slashed)</span>
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={originalPrice}
+                    onChange={(e) => setOriginalPrice(e.target.value)}
+                    placeholder="Optional MRP"
+                    className="w-full rounded-lg border border-border-gray bg-white px-3 py-2 text-sm text-charcoal focus:border-maroon focus:outline-none focus:ring-2 focus:ring-maroon/20"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wide text-charcoal mb-1.5">
+                    Discounted / Selling Price (₹) *
                   </label>
                   <input
                     type="number"
@@ -396,6 +498,38 @@ export const ProductModal: React.FC<ProductModalProps> = ({
                     className="w-full rounded-lg border border-border-gray bg-white px-3 py-2 text-sm text-charcoal focus:border-maroon focus:outline-none focus:ring-2 focus:ring-maroon/20"
                   />
                 </div>
+              </div>
+
+              {(() => {
+                const mrp = Number.parseFloat(originalPrice);
+                const sell = Number.parseFloat(price);
+                if (Number.isFinite(mrp) && Number.isFinite(sell) && mrp > sell && mrp > 0) {
+                  const pct = Math.max(1, Math.round(((mrp - sell) / mrp) * 100));
+                  const save = (mrp - sell).toLocaleString('en-IN', {
+                    minimumFractionDigits: 2,
+                    maximumFractionDigits: 2,
+                  });
+                  return (
+                    <div className="flex items-center justify-between rounded-lg border border-maroon/25 bg-maroon-tint px-3 py-2 text-xs">
+                      <span className="text-charcoal">
+                        Storefront Preview:{' '}
+                        <span className="line-through text-muted-slate">
+                          ₹{mrp.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </span>{' '}
+                        <strong className="text-maroon">
+                          ₹{sell.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </strong>
+                      </span>
+                      <span className="rounded bg-maroon px-2 py-0.5 text-[10px] font-bold text-white">
+                        {pct}% OFF · Save ₹{save}
+                      </span>
+                    </div>
+                  );
+                }
+                return null;
+              })()}
+
+              <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold uppercase tracking-wide text-charcoal mb-1.5">
                     Stock
@@ -424,6 +558,135 @@ export const ProductModal: React.FC<ProductModalProps> = ({
                     <option value="archived">Archived</option>
                   </select>
                 </div>
+              </div>
+
+              {/* Super Category: Customizable vs Non-Customizable */}
+              <div className="rounded-lg border border-border-gray bg-surface p-3 space-y-3">
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wide text-charcoal mb-1.5">
+                    Super Category
+                  </label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsCustomizable(false);
+                        setAllowReferenceImage(false);
+                      }}
+                      className={`rounded-lg border px-3 py-2 text-xs font-semibold transition-colors ${
+                        !isCustomizable
+                          ? 'border-maroon bg-maroon text-white'
+                          : 'border-border-gray bg-white text-charcoal hover:border-maroon/40'
+                      }`}
+                    >
+                      Non-Customizable
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setIsCustomizable(true)}
+                      className={`rounded-lg border px-3 py-2 text-xs font-semibold transition-colors ${
+                        isCustomizable
+                          ? 'border-maroon bg-maroon text-white'
+                          : 'border-border-gray bg-white text-charcoal hover:border-maroon/40'
+                      }`}
+                    >
+                      Customizable
+                    </button>
+                  </div>
+                </div>
+
+                {isCustomizable && (
+                  <div className="space-y-3 border-t border-border-gray pt-3">
+                    <div>
+                      <div className="flex items-center justify-between mb-1.5">
+                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-charcoal">
+                          <Palette className="h-3.5 w-3.5 text-maroon" />
+                          Available Artists ({selectedArtistIds.length} selected)
+                        </span>
+                      </div>
+
+                      {loadingArtists ? (
+                        <p className="text-xs text-muted-slate">Loading club artists…</p>
+                      ) : clubArtists.length === 0 ? (
+                        <p className="rounded-md border border-dashed border-border-gray bg-white px-3 py-2 text-[11px] text-muted-slate">
+                          No artists found for this club yet. Add artists and their sample artworks in{' '}
+                          <strong>Club Artists</strong> so buyers can choose an artist.
+                        </p>
+                      ) : (
+                        <div className="max-h-36 space-y-1.5 overflow-y-auto pr-1">
+                          {clubArtists
+                            .filter((a) => a.is_active !== false || selectedArtistIds.includes(a.id))
+                            .map((artist) => {
+                              const checked = selectedArtistIds.includes(artist.id);
+                              return (
+                                <label
+                                  key={artist.id}
+                                  className={`flex cursor-pointer items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-xs transition-colors ${
+                                    checked
+                                      ? 'border-maroon bg-maroon-tint/70'
+                                      : 'border-border-gray bg-white hover:bg-surface'
+                                  }`}
+                                >
+                                  <span className="flex items-center gap-2 min-w-0">
+                                    <input
+                                      type="checkbox"
+                                      checked={checked}
+                                      onChange={() =>
+                                        setSelectedArtistIds((prev) =>
+                                          prev.includes(artist.id)
+                                            ? prev.filter((id) => id !== artist.id)
+                                            : [...prev, artist.id]
+                                        )
+                                      }
+                                      className="h-3.5 w-3.5 rounded border-border-gray text-maroon focus:ring-maroon"
+                                    />
+                                    <span className="truncate font-medium text-charcoal">
+                                      {artist.name}
+                                    </span>
+                                    {artist.specialty && (
+                                      <span className="truncate text-[11px] text-muted-slate">
+                                        · {artist.specialty}
+                                      </span>
+                                    )}
+                                  </span>
+                                  <span className="shrink-0 text-[10px] font-semibold text-maroon">
+                                    {artist.artwork_urls?.length ?? 0} artworks
+                                  </span>
+                                </label>
+                              );
+                            })}
+                        </div>
+                      )}
+                    </div>
+
+                    {scope === 'club' ? (
+                      <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-border-gray bg-white p-2.5 text-xs">
+                        <input
+                          type="checkbox"
+                          checked={allowReferenceImage}
+                          onChange={(e) => setAllowReferenceImage(e.target.checked)}
+                          className="mt-0.5 h-4 w-4 rounded border-border-gray text-maroon focus:ring-maroon"
+                        />
+                        <span>
+                          <span className="font-semibold text-charcoal">
+                            Allow Customer Reference Image (Google Drive Link)
+                          </span>
+                          <span className="block text-[11px] text-muted-slate">
+                            Enable for portraits, sketches, or drawing artworks so buyers can share a Drive photo link for the artist to draw.
+                          </span>
+                        </span>
+                      </label>
+                    ) : (
+                      <p className="text-[11px] text-muted-slate">
+                        Portrait/Drawing reference photo option:{' '}
+                        <strong className="text-charcoal">
+                          {allowReferenceImage ? 'Enabled by Club' : 'Disabled by Club'}
+                        </strong>{' '}
+                        (managed by the club coordinator).
+                      </p>
+                    )}
+                  </div>
+                )}
               </div>
 
               {scope === 'admin' && (
@@ -602,8 +865,9 @@ export const ProductModal: React.FC<ProductModalProps> = ({
               )}
             </div>
           </div>
+          </div>
 
-          <div className="flex items-center justify-end gap-3 border-t border-border-gray pt-4">
+          <div className="flex shrink-0 items-center justify-end gap-3 border-t border-border-gray bg-white px-6 py-4">
             <button
               type="button"
               onClick={onClose}

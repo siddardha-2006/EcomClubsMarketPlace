@@ -21,11 +21,18 @@ import { ProductDetailModal } from '../components/storefront/ProductDetailModal'
 import { StorefrontFooter } from '../components/storefront/StorefrontFooter';
 import { StorefrontHeader } from '../components/storefront/StorefrontHeader';
 import { StorefrontHero } from '../components/storefront/StorefrontHero';
-import { getProductImages, type BagItem, type StorefrontTab } from '../components/storefront/types';
+import {
+  getProductImages,
+  type BagItem,
+  type ProductCustomizationSelection,
+  type StorefrontTab,
+  type SuperCategoryFilter,
+} from '../components/storefront/types';
 import type {
   Order,
   OrderDeliveryType,
   Product,
+  PublicArtist,
   PublicCategory,
   PublicClub,
   User,
@@ -51,6 +58,7 @@ interface CachedStorefront {
   clubs: PublicClub[];
   categories: PublicCategory[];
   products: Product[];
+  artists?: PublicArtist[];
   etag?: string | null;
   savedAt?: number;
 }
@@ -84,18 +92,23 @@ function readInitialBag(): BagItem[] {
     if (!raw) return [];
     const parsed = JSON.parse(raw) as unknown;
     if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
-      (entry): entry is BagItem =>
-        Boolean(
-          entry &&
-            typeof entry === 'object' &&
-            'product' in entry &&
-            'quantity' in entry &&
-            typeof (entry as BagItem).quantity === 'number' &&
-            (entry as BagItem).quantity > 0 &&
-            (entry as BagItem).product?.id
-        )
-    );
+    return parsed
+      .filter(
+        (entry): entry is BagItem =>
+          Boolean(
+            entry &&
+              typeof entry === 'object' &&
+              'product' in entry &&
+              'quantity' in entry &&
+              typeof (entry as BagItem).quantity === 'number' &&
+              (entry as BagItem).quantity > 0 &&
+              (entry as BagItem).product?.id
+          )
+      )
+      .map((entry) => ({
+        ...entry,
+        lineId: entry.lineId || entry.product.id,
+      }));
   } catch {
     return [];
   }
@@ -145,6 +158,7 @@ export const Storefront: React.FC<{ initialTab?: StorefrontTab }> = ({
     () => initialCache?.categories ?? []
   );
   const [products, setProducts] = useState<Product[]>(() => initialCache?.products ?? []);
+  const [artists, setArtists] = useState<PublicArtist[]>(() => initialCache?.artists ?? []);
   const [loading, setLoading] = useState<boolean>(() => !initialCache);
   const [error, setError] = useState<string | null>(null);
 
@@ -159,6 +173,8 @@ export const Storefront: React.FC<{ initialTab?: StorefrontTab }> = ({
   const [selectedClubSlug, setSelectedClubSlug] = useState<string>('');
   const [selectedCategorySlugs, setSelectedCategorySlugs] = useState<string[]>([]);
   const [selectedSubcategories, setSelectedSubcategories] = useState<string[]>([]);
+  const [selectedSuperCategory, setSelectedSuperCategory] = useState<SuperCategoryFilter>('all');
+  const [selectedArtistId, setSelectedArtistId] = useState<string>('');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [sortBy, setSortBy] = useState<CatalogSortOption>('featured');
   const [wishlistOnly, setWishlistOnly] = useState<boolean>(false);
@@ -366,6 +382,7 @@ export const Storefront: React.FC<{ initialTab?: StorefrontTab }> = ({
       setClubs(data.clubs);
       setCategories(data.categories ?? []);
       setProducts(data.products);
+      setArtists(data.artists ?? []);
 
       try {
         localStorage.setItem(
@@ -374,6 +391,7 @@ export const Storefront: React.FC<{ initialTab?: StorefrontTab }> = ({
             clubs: data.clubs,
             categories: data.categories ?? [],
             products: data.products,
+            artists: data.artists ?? [],
             etag: result.etag ?? null,
             savedAt: Date.now(),
           })
@@ -445,6 +463,7 @@ export const Storefront: React.FC<{ initialTab?: StorefrontTab }> = ({
           const fresh = byId.get(item.product.id);
           if (!fresh || fresh.stock_quantity <= 0) return null;
           return {
+            ...item,
             product: fresh,
             quantity: Math.min(item.quantity, fresh.stock_quantity),
           };
@@ -473,6 +492,7 @@ export const Storefront: React.FC<{ initialTab?: StorefrontTab }> = ({
       setSelectedClubSlug(clubSlug);
       setSelectedCategorySlugs([]);
       setSelectedSubcategories([]);
+      setSelectedArtistId('');
       setWishlistOnly(false);
       switchTab('catalog');
     },
@@ -484,6 +504,7 @@ export const Storefront: React.FC<{ initialTab?: StorefrontTab }> = ({
       setSelectedCategorySlugs([categorySlug]);
       setSelectedSubcategories([]);
       setSelectedClubSlug('');
+      setSelectedArtistId('');
       setWishlistOnly(false);
       switchTab('catalog');
     },
@@ -491,10 +512,18 @@ export const Storefront: React.FC<{ initialTab?: StorefrontTab }> = ({
   );
 
   const handleApplyCatalogFilters = useCallback(
-    (filters: { clubSlug: string; categorySlugs: string[]; subcategories: string[] }) => {
+    (filters: {
+      clubSlug: string;
+      categorySlugs: string[];
+      subcategories: string[];
+      superCategory: SuperCategoryFilter;
+      artistId: string;
+    }) => {
       setSelectedClubSlug(filters.clubSlug);
       setSelectedCategorySlugs(filters.categorySlugs);
       setSelectedSubcategories(filters.subcategories);
+      setSelectedSuperCategory(filters.superCategory);
+      setSelectedArtistId(filters.artistId);
     },
     []
   );
@@ -503,6 +532,8 @@ export const Storefront: React.FC<{ initialTab?: StorefrontTab }> = ({
     setSelectedClubSlug('');
     setSelectedCategorySlugs([]);
     setSelectedSubcategories([]);
+    setSelectedSuperCategory('all');
+    setSelectedArtistId('');
     setSearchQuery('');
     setWishlistOnly(false);
   }, []);
@@ -511,6 +542,8 @@ export const Storefront: React.FC<{ initialTab?: StorefrontTab }> = ({
     setSelectedClubSlug('');
     setSelectedCategorySlugs([]);
     setSelectedSubcategories([]);
+    setSelectedSuperCategory('all');
+    setSelectedArtistId('');
     setSearchQuery('');
     setWishlistOnly(true);
     switchTab('catalog');
@@ -548,7 +581,7 @@ export const Storefront: React.FC<{ initialTab?: StorefrontTab }> = ({
   const bagQuantities = useMemo(() => {
     const map: Record<string, number> = {};
     for (const item of bag) {
-      map[item.product.id] = item.quantity;
+      map[item.product.id] = (map[item.product.id] ?? 0) + item.quantity;
     }
     return map;
   }, [bag]);
@@ -559,43 +592,77 @@ export const Storefront: React.FC<{ initialTab?: StorefrontTab }> = ({
   );
 
   const handleAddToBag = useCallback(
-    (product: Product, quantityToAdd = 1) => {
+    (
+      product: Product,
+      quantityToAdd = 1,
+      customization?: ProductCustomizationSelection
+    ) => {
       if (product.stock_quantity <= 0) return;
+      const lineId = product.is_customizable
+        ? `${product.id}::${customization?.artistId ?? 'any'}::${
+            customization?.customizationNote ?? ''
+          }::${customization?.referenceImageUrl ?? ''}`
+        : product.id;
+
       setBag((prev) => {
-        const existing = prev.find((item) => item.product.id === product.id);
-        const currentQty = existing ? existing.quantity : 0;
-        const nextQty = Math.min(product.stock_quantity, currentQty + quantityToAdd);
-        if (nextQty <= currentQty) return prev;
+        const totalInBagForProduct = prev
+          .filter((i) => i.product.id === product.id)
+          .reduce((sum, i) => sum + i.quantity, 0);
+        const remaining = Math.max(0, product.stock_quantity - totalInBagForProduct);
+        if (remaining <= 0) return prev;
+        const addQty = Math.min(quantityToAdd, remaining);
+
+        const existing = prev.find((item) => item.lineId === lineId);
         if (existing) {
           return prev.map((item) =>
-            item.product.id === product.id ? { product, quantity: nextQty } : item
+            item.lineId === lineId
+              ? { ...item, product, quantity: item.quantity + addQty }
+              : item
           );
         }
-        return [...prev, { product, quantity: nextQty }];
+        return [
+          ...prev,
+          {
+            lineId,
+            product,
+            quantity: addQty,
+            artistId: customization?.artistId ?? null,
+            artistName: customization?.artistName ?? '',
+            customizationNote: customization?.customizationNote ?? '',
+            referenceImageUrl: customization?.referenceImageUrl ?? null,
+          },
+        ];
       });
       showToast(`Added "${product.title}" to pickup bag`);
     },
     [showToast]
   );
 
-  const handleUpdateBagQuantity = useCallback((productId: string, nextQuantity: number) => {
+  const handleUpdateBagQuantity = useCallback((lineId: string, nextQuantity: number) => {
     setBag((prev) => {
       if (nextQuantity <= 0) {
-        return prev.filter((item) => item.product.id !== productId);
+        return prev.filter((item) => item.lineId !== lineId);
       }
+      const target = prev.find((i) => i.lineId === lineId);
+      if (!target) return prev;
+      const otherQtyForSameProduct = prev
+        .filter((i) => i.lineId !== lineId && i.product.id === target.product.id)
+        .reduce((sum, i) => sum + i.quantity, 0);
+      const maxForLine = Math.max(1, target.product.stock_quantity - otherQtyForSameProduct);
+
       return prev.map((item) =>
-        item.product.id === productId
+        item.lineId === lineId
           ? {
               ...item,
-              quantity: Math.min(nextQuantity, Math.max(1, item.product.stock_quantity)),
+              quantity: Math.min(nextQuantity, maxForLine),
             }
           : item
       );
     });
   }, []);
 
-  const handleRemoveBagItem = useCallback((productId: string) => {
-    setBag((prev) => prev.filter((item) => item.product.id !== productId));
+  const handleRemoveBagItem = useCallback((lineId: string) => {
+    setBag((prev) => prev.filter((item) => item.lineId !== lineId));
   }, []);
 
   const handleClearBag = useCallback(() => {
@@ -622,6 +689,9 @@ export const Storefront: React.FC<{ initialTab?: StorefrontTab }> = ({
           items: bag.map((item) => ({
             product_id: item.product.id,
             quantity: item.quantity,
+            artist_id: item.artistId ?? null,
+            customization_note: item.customizationNote ?? '',
+            reference_image_url: item.referenceImageUrl ?? null,
           })),
           delivery_type: details.delivery_type,
           shipping_address: details.shipping_address,
@@ -679,6 +749,18 @@ export const Storefront: React.FC<{ initialTab?: StorefrontTab }> = ({
       if (wishlistOnly && !wishlistIds.includes(product.id)) {
         return false;
       }
+      if (selectedSuperCategory === 'customizable' && !product.is_customizable) {
+        return false;
+      }
+      if (selectedSuperCategory === 'non_customizable' && product.is_customizable) {
+        return false;
+      }
+      if (
+        selectedArtistId &&
+        !(product.artists ?? []).some((a) => a.id === selectedArtistId)
+      ) {
+        return false;
+      }
       if (selectedClubSlug && product.club_slug !== selectedClubSlug) {
         return false;
       }
@@ -716,6 +798,8 @@ export const Storefront: React.FC<{ initialTab?: StorefrontTab }> = ({
     return filtered;
   }, [
     products,
+    selectedSuperCategory,
+    selectedArtistId,
     selectedClubSlug,
     selectedCategorySlugs,
     selectedSubcategories,
@@ -784,7 +868,7 @@ export const Storefront: React.FC<{ initialTab?: StorefrontTab }> = ({
         loading={loading}
       />
 
-      <main className="pb-20 md:pb-24">
+      <main className="pb-24 md:pb-28">
         {activeTab === 'home' && (
           <div className="sf-tab-enter">
             <StorefrontHero
@@ -935,7 +1019,7 @@ export const Storefront: React.FC<{ initialTab?: StorefrontTab }> = ({
                   </div>
                 </div>
               ) : (
-                <div className="mt-4 grid grid-cols-2 gap-3.5 sm:gap-6 lg:grid-cols-4">
+                <div className="mt-5 grid grid-cols-2 gap-4 sm:gap-6 lg:grid-cols-4">
                   {highlightedDrops.map((product) => (
                     <ProductCard
                       key={product.id}
@@ -982,7 +1066,7 @@ export const Storefront: React.FC<{ initialTab?: StorefrontTab }> = ({
                     No active clubs are currently listed.
                   </p>
                 ) : (
-                  <div className="grid grid-cols-2 gap-3.5 sm:gap-6">
+                  <div className="grid grid-cols-2 gap-4 sm:gap-6">
                     {clubs.map((club, index) => (
                       <ClubSquareCard
                         key={club.id}
@@ -1004,9 +1088,12 @@ export const Storefront: React.FC<{ initialTab?: StorefrontTab }> = ({
             allProducts={products}
             clubs={clubs}
             categories={categories}
+            artists={artists}
             selectedClubSlug={selectedClubSlug}
             selectedCategorySlugs={selectedCategorySlugs}
             selectedSubcategories={selectedSubcategories}
+            selectedSuperCategory={selectedSuperCategory}
+            selectedArtistId={selectedArtistId}
             searchQuery={searchQuery}
             sortBy={sortBy}
             wishlistOnly={wishlistOnly}
@@ -1015,6 +1102,8 @@ export const Storefront: React.FC<{ initialTab?: StorefrontTab }> = ({
             error={error}
             bagQuantities={bagQuantities}
             onApplyFilters={handleApplyCatalogFilters}
+            onSelectSuperCategory={setSelectedSuperCategory}
+            onSelectArtistFilter={setSelectedArtistId}
             onResetFilters={handleResetCatalogFilters}
             onSearchChange={setSearchQuery}
             onSortChange={setSortBy}
@@ -1061,6 +1150,7 @@ export const Storefront: React.FC<{ initialTab?: StorefrontTab }> = ({
             error={ordersError}
             onRefresh={() => void loadCustomerOrders()}
             onOrderUpdated={handleOrderUpdated}
+            onRatingSaved={() => void loadStorefront(true, true)}
             onGoToSignIn={() => switchTab('account')}
             onBrowseCatalog={() => switchTab('catalog')}
           />

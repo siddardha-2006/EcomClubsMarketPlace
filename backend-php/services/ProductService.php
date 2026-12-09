@@ -73,6 +73,15 @@ class ProductService
             $params[':filter_category_id'] = $filterCatId;
         }
 
+        if (isset($_GET['is_customizable']) && $_GET['is_customizable'] !== '') {
+            $rawCustomizable = strtolower(trim((string) $_GET['is_customizable']));
+            if (in_array($rawCustomizable, ['1', 'true', 'customizable'], true)) {
+                $conditions[] = 'p.is_customizable = TRUE';
+            } elseif (in_array($rawCustomizable, ['0', 'false', 'non_customizable'], true)) {
+                $conditions[] = 'p.is_customizable = FALSE';
+            }
+        }
+
         if (!empty($_GET['search'])) {
             $search = '%' . trim((string) $_GET['search']) . '%';
             $conditions[] = '(p.title ILIKE :search OR p.description ILIKE :search)';
@@ -93,9 +102,32 @@ class ProductService
         $sql = "SELECT p.id, p.club_id, c.name AS club_name, c.slug AS club_slug,
                        p.category_id, COALESCE(cat.name, 'Others') AS category_name,
                        COALESCE(cat.slug, 'others') AS category_slug, p.subcategory,
-                       p.title, p.slug, p.description, p.price, p.stock_quantity,
+                       p.title, p.slug, p.description, p.original_price, p.price, p.stock_quantity,
                        p.status, p.thumbnail_url, p.image_urls,
-                       p.is_spotlight, p.is_highlighted, p.created_by,
+                       p.is_spotlight, p.is_highlighted,
+                       p.is_customizable, p.allow_reference_image,
+                       COALESCE((SELECT ROUND(AVG(ir.product_rating)::numeric, 1)::float8 FROM item_ratings ir WHERE ir.product_id = p.id), 0) AS rating_avg,
+                       (SELECT COUNT(*)::int FROM item_ratings ir WHERE ir.product_id = p.id) AS rating_count,
+                       COALESCE((
+                           SELECT json_agg(row_to_json(artist_rows))
+                           FROM (
+                               SELECT a.id::text AS id,
+                                      a.club_id::text AS club_id,
+                                      a.name,
+                                      a.specialty,
+                                      a.bio,
+                                      a.avatar_url,
+                                      a.artwork_urls,
+                                      a.is_active,
+                                      COALESCE((SELECT ROUND(AVG(ir2.artist_rating)::numeric, 1)::float8 FROM item_ratings ir2 WHERE ir2.artist_id = a.id AND ir2.artist_rating IS NOT NULL), 0) AS rating_avg,
+                                      (SELECT COUNT(*)::int FROM item_ratings ir2 WHERE ir2.artist_id = a.id AND ir2.artist_rating IS NOT NULL) AS rating_count
+                               FROM product_artists pa
+                               INNER JOIN artists a ON a.id = pa.artist_id
+                               WHERE pa.product_id = p.id
+                               ORDER BY a.name ASC
+                           ) AS artist_rows
+                       ), '[]'::json)::text AS artists,
+                       p.created_by,
                        p.created_at, p.updated_at
                 FROM products p
                 INNER JOIN clubs c ON c.id = p.club_id
@@ -135,31 +167,52 @@ class ProductService
         $isHighlighted = $scopedClubId === null
             ? filter_var($input['is_highlighted'] ?? false, FILTER_VALIDATE_BOOLEAN)
             : false;
+        $isCustomizable = filter_var($input['is_customizable'] ?? false, FILTER_VALIDATE_BOOLEAN);
+        $allowReferenceImage = $isCustomizable
+            ? filter_var($input['allow_reference_image'] ?? false, FILTER_VALIDATE_BOOLEAN)
+            : false;
+        $artistIds = $isCustomizable
+            ? self::validateClubArtistIds($pdo, $clubId, $input['artist_ids'] ?? [])
+            : [];
 
-        $stmt = $pdo->prepare(
-            'INSERT INTO products (club_id, category_id, subcategory, title, slug, description, price, stock_quantity, status, thumbnail_url, image_urls, is_spotlight, is_highlighted, created_by)
-             VALUES (:club_id, :category_id, :subcategory, :title, :slug, :description, :price, :stock_quantity, :status, :thumbnail_url, :image_urls::jsonb, :is_spotlight, :is_highlighted, :created_by)
-             RETURNING id'
-        );
+        $pdo->beginTransaction();
+        try {
+            $stmt = $pdo->prepare(
+                'INSERT INTO products (club_id, category_id, subcategory, title, slug, description, original_price, price, stock_quantity, status, thumbnail_url, image_urls, is_spotlight, is_highlighted, is_customizable, allow_reference_image, created_by)
+                 VALUES (:club_id, :category_id, :subcategory, :title, :slug, :description, :original_price, :price, :stock_quantity, :status, :thumbnail_url, :image_urls::jsonb, :is_spotlight, :is_highlighted, :is_customizable, :allow_reference_image, :created_by)
+                 RETURNING id'
+            );
 
-        $stmt->execute([
-            ':club_id' => $clubId,
-            ':category_id' => $categoryId,
-            ':subcategory' => $subcategory,
-            ':title' => $validated['title'],
-            ':slug' => $slug,
-            ':description' => $validated['description'],
-            ':price' => $validated['price'],
-            ':stock_quantity' => $validated['stock_quantity'],
-            ':status' => $validated['status'],
-            ':thumbnail_url' => $thumbnailUrl,
-            ':image_urls' => json_encode($imageUrls, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR),
-            ':is_spotlight' => $isSpotlight ? 'true' : 'false',
-            ':is_highlighted' => $isHighlighted ? 'true' : 'false',
-            ':created_by' => $auth['user_id'],
-        ]);
+            $stmt->execute([
+                ':club_id' => $clubId,
+                ':category_id' => $categoryId,
+                ':subcategory' => $subcategory,
+                ':title' => $validated['title'],
+                ':slug' => $slug,
+                ':description' => $validated['description'],
+                ':original_price' => $validated['original_price'],
+                ':price' => $validated['price'],
+                ':stock_quantity' => $validated['stock_quantity'],
+                ':status' => $validated['status'],
+                ':thumbnail_url' => $thumbnailUrl,
+                ':image_urls' => json_encode($imageUrls, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR),
+                ':is_spotlight' => $isSpotlight ? 'true' : 'false',
+                ':is_highlighted' => $isHighlighted ? 'true' : 'false',
+                ':is_customizable' => $isCustomizable ? 'true' : 'false',
+                ':allow_reference_image' => $allowReferenceImage ? 'true' : 'false',
+                ':created_by' => $auth['user_id'],
+            ]);
 
-        $newId = (string) $stmt->fetchColumn();
+            $newId = (string) $stmt->fetchColumn();
+            self::syncProductArtists($pdo, $newId, $artistIds);
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+
         $created = self::fetchSingleProduct($pdo, $newId, $scopedClubId);
 
         jsonResponse(true, ['product' => $created], 'Product created successfully.', 201);
@@ -194,6 +247,9 @@ class ProductService
         $merged = [
             'title' => $input['title'] ?? $existing['title'],
             'description' => $input['description'] ?? $existing['description'],
+            'original_price' => array_key_exists('original_price', $input)
+                ? $input['original_price']
+                : $existing['original_price'],
             'price' => $input['price'] ?? $existing['price'],
             'stock_quantity' => $input['stock_quantity'] ?? $existing['stock_quantity'],
             'status' => $input['status'] ?? $existing['status'],
@@ -224,45 +280,86 @@ class ProductService
             ? filter_var($input['is_highlighted'], FILTER_VALIDATE_BOOLEAN)
             : (bool) ($existing['is_highlighted'] ?? false);
 
-        $whereScope = $scopedClubId !== null ? 'AND club_id = :scoped_club_id' : '';
-        $stmt = $pdo->prepare(
-            "UPDATE products
-             SET club_id = :club_id,
-                 category_id = :category_id,
-                 subcategory = :subcategory,
-                 title = :title,
-                 slug = :slug,
-                 description = :description,
-                 price = :price,
-                 stock_quantity = :stock_quantity,
-                 status = :status,
-                 thumbnail_url = :thumbnail_url,
-                 image_urls = :image_urls::jsonb,
-                 is_spotlight = :is_spotlight,
-                 is_highlighted = :is_highlighted
-             WHERE id = :id {$whereScope}"
-        );
+        $isCustomizable = array_key_exists('is_customizable', $input)
+            ? filter_var($input['is_customizable'], FILTER_VALIDATE_BOOLEAN)
+            : (bool) ($existing['is_customizable'] ?? false);
 
-        $params = [
-            ':club_id' => $targetClubId,
-            ':category_id' => $categoryId,
-            ':subcategory' => $subcategory,
-            ':title' => $validated['title'],
-            ':slug' => $slug,
-            ':description' => $validated['description'],
-            ':price' => $validated['price'],
-            ':stock_quantity' => $validated['stock_quantity'],
-            ':status' => $validated['status'],
-            ':thumbnail_url' => $thumbnailUrl,
-            ':image_urls' => json_encode($imageUrls, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR),
-            ':is_spotlight' => $isSpotlight ? 'true' : 'false',
-            ':is_highlighted' => $isHighlighted ? 'true' : 'false',
-            ':id' => $productId,
-        ];
-        if ($scopedClubId !== null) {
-            $params[':scoped_club_id'] = $scopedClubId;
+        $allowReferenceImage = !$isCustomizable
+            ? false
+            : (array_key_exists('allow_reference_image', $input)
+                ? filter_var($input['allow_reference_image'], FILTER_VALIDATE_BOOLEAN)
+                : (bool) ($existing['allow_reference_image'] ?? false));
+
+        $shouldSyncArtists = false;
+        $artistIds = $existing['artist_ids'] ?? [];
+        if (!$isCustomizable || $targetClubId !== (string) $existing['club_id']) {
+            $shouldSyncArtists = true;
+            $artistIds = $isCustomizable && array_key_exists('artist_ids', $input)
+                ? self::validateClubArtistIds($pdo, $targetClubId, $input['artist_ids'])
+                : [];
+        } elseif (array_key_exists('artist_ids', $input)) {
+            $shouldSyncArtists = true;
+            $artistIds = self::validateClubArtistIds($pdo, $targetClubId, $input['artist_ids']);
         }
-        $stmt->execute($params);
+
+        $whereScope = $scopedClubId !== null ? 'AND club_id = :scoped_club_id' : '';
+        $pdo->beginTransaction();
+        try {
+            $stmt = $pdo->prepare(
+                "UPDATE products
+                 SET club_id = :club_id,
+                     category_id = :category_id,
+                     subcategory = :subcategory,
+                     title = :title,
+                     slug = :slug,
+                     description = :description,
+                     original_price = :original_price,
+                     price = :price,
+                     stock_quantity = :stock_quantity,
+                     status = :status,
+                     thumbnail_url = :thumbnail_url,
+                     image_urls = :image_urls::jsonb,
+                     is_spotlight = :is_spotlight,
+                     is_highlighted = :is_highlighted,
+                     is_customizable = :is_customizable,
+                     allow_reference_image = :allow_reference_image
+                 WHERE id = :id {$whereScope}"
+            );
+
+            $params = [
+                ':club_id' => $targetClubId,
+                ':category_id' => $categoryId,
+                ':subcategory' => $subcategory,
+                ':title' => $validated['title'],
+                ':slug' => $slug,
+                ':description' => $validated['description'],
+                ':original_price' => $validated['original_price'],
+                ':price' => $validated['price'],
+                ':stock_quantity' => $validated['stock_quantity'],
+                ':status' => $validated['status'],
+                ':thumbnail_url' => $thumbnailUrl,
+                ':image_urls' => json_encode($imageUrls, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR),
+                ':is_spotlight' => $isSpotlight ? 'true' : 'false',
+                ':is_highlighted' => $isHighlighted ? 'true' : 'false',
+                ':is_customizable' => $isCustomizable ? 'true' : 'false',
+                ':allow_reference_image' => $allowReferenceImage ? 'true' : 'false',
+                ':id' => $productId,
+            ];
+            if ($scopedClubId !== null) {
+                $params[':scoped_club_id'] = $scopedClubId;
+            }
+            $stmt->execute($params);
+
+            if ($shouldSyncArtists) {
+                self::syncProductArtists($pdo, $productId, $artistIds);
+            }
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
 
         $updated = self::fetchSingleProduct($pdo, $productId, $scopedClubId);
         jsonResponse(true, ['product' => $updated], 'Product updated successfully.');
@@ -309,91 +406,92 @@ class ProductService
      */
     private static function extractAndNormalizeImageUrls(array $input, bool $required): array
     {
-        $rawList = [];
-
         if (isset($input['image_urls'])) {
-            if (is_string($input['image_urls'])) {
-                $decoded = json_decode($input['image_urls'], true);
-                $rawList = is_array($decoded) ? $decoded : preg_split('/[\r\n,]+/', $input['image_urls']);
-            } elseif (is_array($input['image_urls'])) {
-                $rawList = $input['image_urls'];
-            }
-        } elseif (!empty($input['thumbnail_url'])) {
-            $rawList = [(string) $input['thumbnail_url']];
+            return normalizeImageUrlList(
+                $input['image_urls'],
+                $required,
+                self::MAX_IMAGES_PER_PRODUCT,
+                'At least one Google Drive or HTTPS image link is required.'
+            );
+        }
+        if (!empty($input['thumbnail_url'])) {
+            return normalizeImageUrlList(
+                [(string) $input['thumbnail_url']],
+                $required,
+                self::MAX_IMAGES_PER_PRODUCT,
+                'At least one Google Drive or HTTPS image link is required.'
+            );
+        }
+        return normalizeImageUrlList(
+            [],
+            $required,
+            self::MAX_IMAGES_PER_PRODUCT,
+            'At least one Google Drive or HTTPS image link is required.'
+        );
+    }
+
+    /**
+     * @return string[]
+     */
+    private static function validateClubArtistIds(PDO $pdo, string $clubId, mixed $rawIds): array
+    {
+        if (!is_array($rawIds) || count($rawIds) === 0) {
+            return [];
         }
 
-        $normalized = [];
-        foreach ($rawList as $raw) {
-            $url = trim((string) $raw);
-            if ($url === '') {
+        $unique = [];
+        foreach ($rawIds as $raw) {
+            $id = trim((string) $raw);
+            if ($id === '') {
                 continue;
             }
-            $cleanUrl = normalizeExternalImageUrl($url);
-            if (!in_array($cleanUrl, $normalized, true)) {
-                $normalized[] = $cleanUrl;
+            if (!isValidUuid($id)) {
+                jsonError('Invalid artist_id provided.', 422);
+            }
+            if (!in_array($id, $unique, true)) {
+                $unique[] = $id;
             }
         }
 
-        if ($required && count($normalized) === 0) {
-            jsonError('At least one Google Drive or HTTPS image link is required.', 422);
+        if (count($unique) === 0) {
+            return [];
         }
 
-        if (count($normalized) > self::MAX_IMAGES_PER_PRODUCT) {
-            jsonError('A product can have at most ' . self::MAX_IMAGES_PER_PRODUCT . ' images.', 422);
+        $placeholders = implode(',', array_fill(0, count($unique), '?'));
+        $stmt = $pdo->prepare(
+            "SELECT id::text FROM artists WHERE club_id = ? AND id IN ({$placeholders})"
+        );
+        $stmt->execute(array_merge([$clubId], $unique));
+        $validIds = array_map('strval', $stmt->fetchAll(PDO::FETCH_COLUMN));
+
+        if (count($validIds) !== count($unique)) {
+            jsonError('One or more selected artists do not belong to this club.', 422);
         }
 
-        return $normalized;
+        return $unique;
     }
 
-    private static function normalizeImageUrl(string $rawUrl): string
+    /**
+     * @param string[] $artistIds
+     */
+    private static function syncProductArtists(PDO $pdo, string $productId, array $artistIds): void
     {
-        if (!filter_var($rawUrl, FILTER_VALIDATE_URL)) {
-            jsonError("Invalid image URL: {$rawUrl}", 422);
+        $del = $pdo->prepare('DELETE FROM product_artists WHERE product_id = :product_id');
+        $del->execute([':product_id' => $productId]);
+
+        if (count($artistIds) === 0) {
+            return;
         }
 
-        $parts = parse_url($rawUrl);
-        $scheme = strtolower((string) ($parts['scheme'] ?? ''));
-        $host = strtolower((string) ($parts['host'] ?? ''));
-        $path = (string) ($parts['path'] ?? '');
-        $query = (string) ($parts['query'] ?? '');
-
-        if (!in_array($scheme, ['https', 'http'], true)) {
-            jsonError('Image links must use http:// or https://.', 422);
+        $ins = $pdo->prepare(
+            'INSERT INTO product_artists (product_id, artist_id) VALUES (:product_id, :artist_id) ON CONFLICT DO NOTHING'
+        );
+        foreach ($artistIds as $artistId) {
+            $ins->execute([
+                ':product_id' => $productId,
+                ':artist_id' => $artistId,
+            ]);
         }
-
-        if (str_contains($host, 'drive.google.com')) {
-            if (str_contains($path, '/folders/')) {
-                jsonError('Google Drive folder links are not supported. Paste individual file share links instead.', 422);
-            }
-
-            $fileId = self::extractDriveFileId($path, $query);
-            if ($fileId === null) {
-                jsonError("Could not extract Google Drive file ID from: {$rawUrl}", 422);
-            }
-
-            return "https://drive.google.com/thumbnail?id={$fileId}&sz=w1200";
-        }
-
-        if ($host === 'lh3.googleusercontent.com' && preg_match('#^/d/([a-zA-Z0-9_-]{10,})#', $path, $matches)) {
-            return "https://drive.google.com/thumbnail?id={$matches[1]}&sz=w1200";
-        }
-
-        return $rawUrl;
-    }
-
-    private static function extractDriveFileId(string $path, string $query): ?string
-    {
-        if (preg_match('#/file/d/([a-zA-Z0-9_-]{10,})#', $path, $matches)) {
-            return $matches[1];
-        }
-        if (preg_match('#/d/([a-zA-Z0-9_-]{10,})#', $path, $matches)) {
-            return $matches[1];
-        }
-        parse_str($query, $queryParams);
-        if (!empty($queryParams['id']) && is_string($queryParams['id']) && preg_match('/^[a-zA-Z0-9_-]{10,}$/', $queryParams['id'])) {
-            return $queryParams['id'];
-        }
-        return null;
     }
 
     private static function resolveCategoryId(PDO $pdo, mixed $rawCategoryId): ?string
@@ -442,9 +540,32 @@ class ProductService
             "SELECT p.id, p.club_id, c.name AS club_name, c.slug AS club_slug,
                     p.category_id, COALESCE(cat.name, 'Others') AS category_name,
                     COALESCE(cat.slug, 'others') AS category_slug, p.subcategory,
-                    p.title, p.slug, p.description, p.price, p.stock_quantity,
+                    p.title, p.slug, p.description, p.original_price, p.price, p.stock_quantity,
                     p.status, p.thumbnail_url, p.image_urls,
-                    p.is_spotlight, p.is_highlighted, p.created_by,
+                    p.is_spotlight, p.is_highlighted,
+                    p.is_customizable, p.allow_reference_image,
+                    COALESCE((SELECT ROUND(AVG(ir.product_rating)::numeric, 1)::float8 FROM item_ratings ir WHERE ir.product_id = p.id), 0) AS rating_avg,
+                    (SELECT COUNT(*)::int FROM item_ratings ir WHERE ir.product_id = p.id) AS rating_count,
+                    COALESCE((
+                        SELECT json_agg(row_to_json(artist_rows))
+                        FROM (
+                            SELECT a.id::text AS id,
+                                   a.club_id::text AS club_id,
+                                   a.name,
+                                   a.specialty,
+                                   a.bio,
+                                   a.avatar_url,
+                                   a.artwork_urls,
+                                   a.is_active,
+                                   COALESCE((SELECT ROUND(AVG(ir2.artist_rating)::numeric, 1)::float8 FROM item_ratings ir2 WHERE ir2.artist_id = a.id AND ir2.artist_rating IS NOT NULL), 0) AS rating_avg,
+                                   (SELECT COUNT(*)::int FROM item_ratings ir2 WHERE ir2.artist_id = a.id AND ir2.artist_rating IS NOT NULL) AS rating_count
+                            FROM product_artists pa
+                            INNER JOIN artists a ON a.id = pa.artist_id
+                            WHERE pa.product_id = p.id
+                            ORDER BY a.name ASC
+                        ) AS artist_rows
+                    ), '[]'::json)::text AS artists,
+                    p.created_by,
                     p.created_at, p.updated_at
              FROM products p
              INNER JOIN clubs c ON c.id = p.club_id
@@ -466,6 +587,7 @@ class ProductService
     {
         $title = trim((string) ($input['title'] ?? ''));
         $description = trim((string) ($input['description'] ?? ''));
+        $originalPriceRaw = $input['original_price'] ?? null;
         $priceRaw = $input['price'] ?? null;
         $stockRaw = $input['stock_quantity'] ?? 0;
         $status = trim((string) ($input['status'] ?? 'draft'));
@@ -478,7 +600,18 @@ class ProductService
         }
 
         if (!is_numeric($priceRaw) || (float) $priceRaw < 0) {
-            jsonError('Product price must be a valid non-negative number.', 422);
+            jsonError('Discounted / selling price must be a valid non-negative number.', 422);
+        }
+
+        $originalPrice = null;
+        if ($originalPriceRaw !== null && trim((string) $originalPriceRaw) !== '') {
+            if (!is_numeric($originalPriceRaw) || (float) $originalPriceRaw < 0) {
+                jsonError('Actual (slashed) price must be a valid non-negative number.', 422);
+            }
+            if ((float) $originalPriceRaw < (float) $priceRaw) {
+                jsonError('Actual (slashed) price must be greater than or equal to the selling price.', 422);
+            }
+            $originalPrice = number_format((float) $originalPriceRaw, 2, '.', '');
         }
 
         if (!is_numeric($stockRaw) || (int) $stockRaw < 0) {
@@ -492,6 +625,7 @@ class ProductService
         return [
             'title' => $title,
             'description' => $description,
+            'original_price' => $originalPrice,
             'price' => number_format((float) $priceRaw, 2, '.', ''),
             'stock_quantity' => (int) $stockRaw,
             'status' => $status,
@@ -541,6 +675,35 @@ class ProductService
             $decodedImages = [$thumbnailUrl];
         }
 
+        $decodedArtists = [];
+        if (isset($row['artists'])) {
+            $parsedArtists = is_string($row['artists'])
+                ? json_decode($row['artists'], true)
+                : $row['artists'];
+            if (is_array($parsedArtists)) {
+                foreach ($parsedArtists as $artist) {
+                    if (!is_array($artist)) {
+                        continue;
+                    }
+                    $artworks = is_array($artist['artwork_urls'] ?? null)
+                        ? array_values(array_filter(array_map('strval', $artist['artwork_urls'])))
+                        : [];
+                    $decodedArtists[] = [
+                        'id' => (string) ($artist['id'] ?? ''),
+                        'club_id' => (string) ($artist['club_id'] ?? ''),
+                        'name' => (string) ($artist['name'] ?? ''),
+                        'specialty' => (string) ($artist['specialty'] ?? ''),
+                        'bio' => (string) ($artist['bio'] ?? ''),
+                        'avatar_url' => isset($artist['avatar_url']) && $artist['avatar_url'] !== null ? (string) $artist['avatar_url'] : null,
+                        'artwork_urls' => $artworks,
+                        'is_active' => (bool) ($artist['is_active'] ?? true),
+                        'rating_avg' => (float) ($artist['rating_avg'] ?? 0),
+                        'rating_count' => (int) ($artist['rating_count'] ?? 0),
+                    ];
+                }
+            }
+        }
+
         return [
             'id' => (string) $row['id'],
             'club_id' => (string) $row['club_id'],
@@ -553,6 +716,7 @@ class ProductService
             'title' => (string) $row['title'],
             'slug' => (string) $row['slug'],
             'description' => (string) $row['description'],
+            'original_price' => isset($row['original_price']) && $row['original_price'] !== null ? (float) $row['original_price'] : null,
             'price' => (float) $row['price'],
             'stock_quantity' => (int) $row['stock_quantity'],
             'status' => (string) $row['status'],
@@ -560,6 +724,12 @@ class ProductService
             'image_urls' => $decodedImages,
             'is_spotlight' => (bool) ($row['is_spotlight'] ?? false),
             'is_highlighted' => (bool) ($row['is_highlighted'] ?? false),
+            'is_customizable' => (bool) ($row['is_customizable'] ?? false),
+            'allow_reference_image' => (bool) ($row['allow_reference_image'] ?? false),
+            'rating_avg' => (float) ($row['rating_avg'] ?? 0),
+            'rating_count' => (int) ($row['rating_count'] ?? 0),
+            'artist_ids' => array_values(array_map(static fn (array $a): string => $a['id'], $decodedArtists)),
+            'artists' => $decodedArtists,
             'created_by' => $row['created_by'] !== null ? (string) $row['created_by'] : null,
             'created_at' => (string) $row['created_at'],
             'updated_at' => (string) $row['updated_at'],

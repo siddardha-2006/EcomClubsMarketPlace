@@ -41,7 +41,7 @@ export const BottomTabNav: React.FC<BottomTabNavProps> = ({
       className="sf-bottom-nav pointer-events-none fixed z-40 flex justify-center md:px-4"
     >
       <div className="pointer-events-auto pb-safe w-full border-t border-[#0A0A0A]/[0.12] bg-[#FFFFFF]/95 backdrop-blur-xl md:w-auto md:min-w-[540px] md:border md:border-[#0A0A0A]/[0.14] md:pb-1.5 md:shadow-[0_14px_38px_-12px_rgba(10,10,10,0.22)]">
-        <div className="grid grid-cols-5 gap-1 px-1.5 py-1.5 md:py-0">
+        <div className="grid grid-cols-5 gap-1 px-1.5 py-1 md:py-0">
           {TABS.map(({ id, label, icon: Icon }) => {
             const isActive = activeTab === id;
             const badgeCount = id === 'orders' ? ordersCount : 0;
@@ -55,7 +55,7 @@ export const BottomTabNav: React.FC<BottomTabNavProps> = ({
                 onClick={() => onSelectTab(id)}
                 aria-current={isActive ? 'page' : undefined}
                 aria-label={id === 'account' ? 'Profile' : label}
-                className={`relative flex flex-col items-center justify-center gap-1 px-1 py-2 text-[9.5px] font-medium uppercase tracking-[0.05em] transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0A0A0A] md:flex-row md:gap-2 md:px-3.5 md:py-2.5 md:text-[11px] ${
+                className={`relative flex flex-col items-center justify-center gap-0.5 px-1 py-1.5 text-[9px] font-medium uppercase tracking-[0.05em] transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0A0A0A] md:flex-row md:gap-2 md:px-3.5 md:py-2.5 md:text-[11px] ${
                   isActive
                     ? 'bg-[#0A0A0A] text-[#FFFFFF]'
                     : 'bg-transparent text-[#525252] hover:bg-[#F7F7F7] hover:text-[#0A0A0A]'
@@ -78,12 +78,12 @@ export const BottomTabNav: React.FC<BottomTabNavProps> = ({
                         }
                         handleDriveImageError(e);
                       }}
-                      className={`h-4 w-4 rounded-full object-cover ring-1 ${
+                      className={`h-3.5 w-3.5 rounded-full object-cover ring-1 md:h-4 md:w-4 ${
                         isActive ? 'ring-[#FFFFFF]' : 'ring-[#0A0A0A]/25'
                       }`}
                     />
                   ) : (
-                    <Icon className="h-4 w-4" aria-hidden="true" />
+                    <Icon className="h-3.5 w-3.5 md:h-4 md:w-4" aria-hidden="true" />
                   )}
                   {badgeCount > 0 && (
                     <span

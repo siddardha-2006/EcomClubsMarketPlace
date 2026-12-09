@@ -63,7 +63,7 @@ function updateClubOrder(PDO $pdo, string $clubId): never
         $pdo->beginTransaction();
 
         $stmt = $pdo->prepare(
-            'SELECT id, delivery_type, status, campus_pickup_note, delivery_tracking_url, courier_name, club_notes
+            'SELECT id, delivery_type, status, campus_pickup_note, delivery_tracking_url, courier_name, club_notes, delivery_code
              FROM orders
              WHERE id = :id AND club_id = :club_id
              FOR UPDATE'
@@ -106,6 +106,20 @@ function updateClubOrder(PDO $pdo, string $clubId): never
             throw new InvalidArgumentException(
                 'Please attach a delivery tracking link before marking an outside-campus order as Shipped.'
             );
+        }
+
+        if ($existing['status'] !== 'completed' && $nextStatus === 'completed') {
+            $providedCode = trim((string) ($input['delivery_code'] ?? ''));
+            if ($providedCode === '') {
+                throw new InvalidArgumentException(
+                    'Please enter the 6-digit delivery code from the customer to complete delivery.'
+                );
+            }
+            if (!preg_match('/^\d{6}$/', $providedCode) || empty($existing['delivery_code']) || !hash_equals((string) $existing['delivery_code'], $providedCode)) {
+                throw new InvalidArgumentException(
+                    'Invalid 6-digit delivery code. Ask the customer for the code shown in My Orders.'
+                );
+            }
         }
 
         $updateStmt = $pdo->prepare(

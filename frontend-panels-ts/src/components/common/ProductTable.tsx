@@ -123,6 +123,14 @@ export const ProductTable: React.FC<ProductTableProps> = ({
                           <p className="text-xs text-muted-slate truncate max-w-[260px]">
                             {product.description || 'No description'}
                           </p>
+                          {(product.rating_count ?? 0) > 0 && (
+                            <p className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-semibold text-maroon">
+                              <Star className="h-3 w-3 fill-current" />
+                              <span>
+                                {(product.rating_avg ?? 0).toFixed(1)} ({product.rating_count})
+                              </span>
+                            </p>
+                          )}
                         </div>
                       </div>
                     </td>
@@ -142,13 +150,59 @@ export const ProductTable: React.FC<ProductTableProps> = ({
                       {product.subcategory && (
                         <p className="text-[11px] text-muted-slate">{product.subcategory}</p>
                       )}
+                      <div className="mt-1 flex flex-wrap items-center gap-1">
+                        <span
+                          className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                            product.is_customizable
+                              ? 'bg-maroon-tint text-maroon'
+                              : 'bg-surface text-muted-slate border border-border-gray'
+                          }`}
+                        >
+                          {product.is_customizable
+                            ? `Customizable${
+                                product.artists && product.artists.length > 0
+                                  ? ` (${product.artists.length} artists)`
+                                  : ''
+                              }`
+                            : 'Non-Customizable'}
+                        </span>
+                        {product.is_customizable && product.allow_reference_image && (
+                          <span className="rounded border border-maroon/25 bg-white px-1.5 py-0.5 text-[10px] font-medium text-maroon">
+                            Ref Link
+                          </span>
+                        )}
+                      </div>
                     </td>
 
                     <td className="px-4 py-3 font-medium text-charcoal whitespace-nowrap">
-                      ₹{product.price.toLocaleString('en-IN', {
-                        minimumFractionDigits: 2,
-                        maximumFractionDigits: 2,
-                      })}
+                      <div>
+                        <span>
+                          ₹{product.price.toLocaleString('en-IN', {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2,
+                          })}
+                        </span>
+                        {product.original_price != null && product.original_price > product.price && (
+                          <div className="mt-0.5 flex items-center gap-1.5 text-[11px]">
+                            <span className="line-through text-muted-slate">
+                              ₹{product.original_price.toLocaleString('en-IN', {
+                                minimumFractionDigits: 2,
+                                maximumFractionDigits: 2,
+                              })}
+                            </span>
+                            <span className="rounded bg-maroon-tint px-1.5 py-0.5 text-[10px] font-bold text-maroon">
+                              {Math.max(
+                                1,
+                                Math.round(
+                                  ((product.original_price - product.price) / product.original_price) *
+                                    100
+                                )
+                              )}
+                              % OFF
+                            </span>
+                          </div>
+                        )}
+                      </div>
                     </td>
 
                     <td className="px-4 py-3 whitespace-nowrap">

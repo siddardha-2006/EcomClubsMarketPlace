@@ -23,8 +23,13 @@ class OrderService
     /**
      * Fetches orders with nested items in a single PostgreSQL query.
      */
-    public static function fetchOrders(PDO $pdo, string $whereClause, array $params): array
-    {
+    public static function fetchOrders(
+        PDO $pdo,
+        string $whereClause,
+        array $params,
+        bool $includeDeliveryCode = false
+    ): array {
+        $deliveryCodeSelect = $includeDeliveryCode ? 'o.delivery_code,' : '';
         $sql = "
         SELECT COALESCE(json_agg(row_to_json(order_rows)), '[]'::json)::text AS payload
         FROM (
@@ -47,6 +52,7 @@ class OrderService
                    o.delivery_tracking_url,
                    o.courier_name,
                    o.club_notes,
+                   {$deliveryCodeSelect}
                    o.created_at,
                    o.updated_at,
                    COALESCE((
@@ -57,8 +63,17 @@ class OrderService
                                   oi.product_title,
                                   oi.thumbnail_url,
                                   oi.unit_price::float8 AS unit_price,
-                                  oi.quantity::int AS quantity
+                                  oi.quantity::int AS quantity,
+                                  oi.artist_id::text AS artist_id,
+                                  oi.artist_name,
+                                  oi.customization_note,
+                                  oi.reference_image_url,
+                                  ir.product_rating::int AS product_rating,
+                                  ir.artist_rating::int AS artist_rating,
+                                  COALESCE(ir.review_comment, '') AS review_comment,
+                                  ir.updated_at AS rated_at
                            FROM order_items oi
+                           LEFT JOIN item_ratings ir ON ir.order_item_id = oi.id
                            WHERE oi.order_id = o.id
                            ORDER BY oi.id ASC
                        ) AS item_rows
@@ -97,5 +112,10 @@ class OrderService
     public static function generateOrderNumber(): string
     {
         return 'CC-' . strtoupper(bin2hex(random_bytes(3)));
+    }
+
+    public static function generateDeliveryCode(): string
+    {
+        return str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
     }
 }

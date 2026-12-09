@@ -1,5 +1,7 @@
 import type {
   ApiResponse,
+  Artist,
+  ArtistPayload,
   Category,
   Club,
   ClubsListResponseData,
@@ -14,6 +16,7 @@ import type {
   ProductPayload,
   ProductStatus,
   PublicStorefrontData,
+  SubmitItemRatingPayload,
   UpdateCategoryPayload,
   UpdateClubPayload,
   User,
@@ -34,6 +37,7 @@ export interface ProductFilters {
   category_id?: string;
   status?: ProductStatus | '';
   placement?: 'spotlight' | 'highlighted' | '';
+  is_customizable?: 'true' | 'false' | '';
   search?: string;
 }
 
@@ -173,6 +177,33 @@ export async function updateOwnClubProfile(payload: {
   });
 }
 
+export async function fetchClubArtists(clubId?: string): Promise<{ artists: Artist[] }> {
+  const qs = clubId ? `?club_id=${encodeURIComponent(clubId)}` : '';
+  return request<{ artists: Artist[] }>(`/api/club/artists.php${qs}`, { method: 'GET' });
+}
+
+export async function createClubArtist(payload: ArtistPayload): Promise<{ artist: Artist }> {
+  return request<{ artist: Artist }>('/api/club/artists.php', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function updateClubArtist(
+  payload: Partial<ArtistPayload> & { id: string }
+): Promise<{ artist: Artist }> {
+  return request<{ artist: Artist }>('/api/club/artists.php', {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function deleteClubArtist(id: string): Promise<{ deleted_id: string }> {
+  return request<{ deleted_id: string }>(`/api/club/artists.php?id=${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
 export async function fetchAdminUsers(filters: {
   role?: string;
   search?: string;
@@ -221,6 +252,15 @@ export async function updateCustomerOrderDelivery(payload: {
   });
 }
 
+export async function submitCustomerItemRating(
+  payload: SubmitItemRatingPayload
+): Promise<{ order: Order }> {
+  return customerRequest<{ order: Order }>('/api/orders/ratings.php', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
 export async function fetchClubOrders(filters: {
   status?: OrderStatus | '';
   delivery_type?: OrderDeliveryType | '';
@@ -242,6 +282,7 @@ export async function updateClubOrder(payload: {
   courier_name?: string;
   campus_pickup_note?: string;
   club_notes?: string;
+  delivery_code?: string;
 }): Promise<{ order: Order }> {
   return request<{ order: Order }>('/api/club/orders.php', {
     method: 'PATCH',
@@ -306,6 +347,9 @@ export async function fetchProducts(scope: PanelScope, filters: ProductFilters =
   }
   if (filters.status) {
     params.set('status', filters.status);
+  }
+  if (filters.is_customizable) {
+    params.set('is_customizable', filters.is_customizable);
   }
   if (filters.search?.trim()) {
     params.set('search', filters.search.trim());

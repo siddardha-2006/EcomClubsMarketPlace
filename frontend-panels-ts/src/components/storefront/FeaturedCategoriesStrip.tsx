@@ -134,8 +134,8 @@ export const FeaturedCategoriesStrip: React.FC<FeaturedCategoriesStripProps> = (
       aria-label="Featured Categories"
       className="border-b border-[#0A0A0A]/[0.12] bg-[#FFFFFF]"
     >
-      <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-12 lg:px-8">
-        <div className="flex items-end justify-between gap-4 pb-4">
+      <div className="mx-auto max-w-7xl px-4 py-9 sm:px-6 sm:py-12 lg:px-8">
+        <div className="flex items-end justify-between gap-4 pb-5">
           <div>
             <span className="text-[10px] font-medium uppercase tracking-[0.1em] text-[#737373]">
               Disciplines
@@ -195,7 +195,7 @@ export const FeaturedCategoriesStrip: React.FC<FeaturedCategoriesStripProps> = (
                       if (dragStateRef.current.moved) return;
                       onSelectCategory(cat.slug);
                     }}
-                    className="group flex w-[144px] shrink-0 flex-col justify-between border border-[#0A0A0A]/[0.12] bg-[#F7F7F7]/70 text-left transition-colors hover:border-[#0A0A0A] hover:bg-[#FFFFFF] sm:w-[176px]"
+                    className="group flex w-[126px] shrink-0 flex-col justify-between border border-[#0A0A0A]/[0.12] bg-[#F7F7F7]/70 text-left transition-colors hover:border-[#0A0A0A] hover:bg-[#FFFFFF] sm:w-[172px]"
                   >
                     <div className="relative aspect-[4/3] w-full overflow-hidden bg-[#F7F7F7]">
                       {previewImg ? (
@@ -216,8 +216,8 @@ export const FeaturedCategoriesStrip: React.FC<FeaturedCategoriesStripProps> = (
                         {cat.published_count}
                       </span>
                     </div>
-                    <div className="p-3">
-                      <p className="line-clamp-1 text-[11px] font-semibold uppercase tracking-[0.06em] text-[#0A0A0A]">
+                    <div className="p-2.5 sm:p-3">
+                      <p className="line-clamp-1 text-[10px] font-semibold uppercase tracking-[0.06em] text-[#0A0A0A] sm:text-[11px]">
                         {cat.name}
                       </p>
                     </div>

@@ -1,7 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Check, Heart, PackageOpen, Search, SlidersHorizontal, X } from 'lucide-react';
-import type { Product, PublicCategory, PublicClub } from '../../types/models';
+import { createPortal } from 'react-dom';
+import { Check, Eye, Heart, PackageOpen, Palette, Search, SlidersHorizontal, Star, X } from 'lucide-react';
+import type { Product, PublicArtist, PublicCategory, PublicClub } from '../../types/models';
+import { handleDriveImageError } from '../../utils/driveImage';
+import { ArtistPortfolioModal } from './ArtistPortfolioModal';
 import { ProductCard } from './ProductCard';
+import type { SuperCategoryFilter } from './types';
 
 export type CatalogSortOption = 'featured' | 'newest' | 'price_asc' | 'price_desc';
 
@@ -9,6 +13,8 @@ interface CatalogFilters {
   clubSlug: string;
   categorySlugs: string[];
   subcategories: string[];
+  superCategory: SuperCategoryFilter;
+  artistId: string;
 }
 
 interface CatalogViewProps {
@@ -16,9 +22,12 @@ interface CatalogViewProps {
   allProducts: Product[];
   clubs: PublicClub[];
   categories: PublicCategory[];
+  artists: PublicArtist[];
   selectedClubSlug: string;
   selectedCategorySlugs: string[];
   selectedSubcategories: string[];
+  selectedSuperCategory: SuperCategoryFilter;
+  selectedArtistId: string;
   searchQuery: string;
   sortBy: CatalogSortOption;
   wishlistOnly: boolean;
@@ -27,6 +36,8 @@ interface CatalogViewProps {
   error: string | null;
   bagQuantities: Record<string, number>;
   onApplyFilters: (filters: CatalogFilters) => void;
+  onSelectSuperCategory: (value: SuperCategoryFilter) => void;
+  onSelectArtistFilter: (artistId: string) => void;
   onResetFilters: () => void;
   onSearchChange: (value: string) => void;
   onSortChange: (sort: CatalogSortOption) => void;
@@ -43,9 +54,12 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
   allProducts,
   clubs,
   categories,
+  artists,
   selectedClubSlug,
   selectedCategorySlugs,
   selectedSubcategories,
+  selectedSuperCategory,
+  selectedArtistId,
   searchQuery,
   sortBy,
   wishlistOnly,
@@ -54,6 +68,8 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
   error,
   bagQuantities,
   onApplyFilters,
+  onSelectSuperCategory,
+  onSelectArtistFilter,
   onResetFilters,
   onSearchChange,
   onSortChange,
@@ -65,16 +81,21 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
   onGoToClubs,
 }) => {
   const [filterPanelOpen, setFilterPanelOpen] = useState(false);
+  const [portfolioArtist, setPortfolioArtist] = useState<PublicArtist | null>(null);
 
   // Draft selections inside the slide-over panel (applied on "Confirm")
   const [draftClubSlug, setDraftClubSlug] = useState(selectedClubSlug);
   const [draftCategorySlugs, setDraftCategorySlugs] = useState<string[]>(selectedCategorySlugs);
   const [draftSubcategories, setDraftSubcategories] = useState<string[]>(selectedSubcategories);
+  const [draftSuperCategory, setDraftSuperCategory] = useState<SuperCategoryFilter>(selectedSuperCategory);
+  const [draftArtistId, setDraftArtistId] = useState(selectedArtistId);
 
   const openFilterPanel = () => {
     setDraftClubSlug(selectedClubSlug);
     setDraftCategorySlugs(selectedCategorySlugs);
     setDraftSubcategories(selectedSubcategories);
+    setDraftSuperCategory(selectedSuperCategory);
+    setDraftArtistId(selectedArtistId);
     setFilterPanelOpen(true);
   };
 
@@ -101,6 +122,8 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
     (selectedClubSlug ? 1 : 0) +
     selectedCategorySlugs.length +
     selectedSubcategories.length +
+    (selectedSuperCategory !== 'all' ? 1 : 0) +
+    (selectedArtistId ? 1 : 0) +
     (wishlistOnly ? 1 : 0);
   const hasAnyFilter = activeFilterCount > 0 || searchQuery.trim() !== '';
 
@@ -124,6 +147,14 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
   const draftMatchCount = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return allProducts.filter((product) => {
+      if (draftSuperCategory === 'customizable' && !product.is_customizable) return false;
+      if (draftSuperCategory === 'non_customizable' && product.is_customizable) return false;
+      if (
+        draftArtistId &&
+        !(product.artists ?? []).some((a) => a.id === draftArtistId)
+      ) {
+        return false;
+      }
       if (draftClubSlug && product.club_slug !== draftClubSlug) return false;
       if (draftCategorySlugs.length > 0 && !draftCategorySlugs.includes(product.category_slug)) {
         return false;
@@ -138,7 +169,15 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
       }
       return true;
     }).length;
-  }, [allProducts, draftClubSlug, draftCategorySlugs, draftSubcategories, searchQuery]);
+  }, [
+    allProducts,
+    draftSuperCategory,
+    draftArtistId,
+    draftClubSlug,
+    draftCategorySlugs,
+    draftSubcategories,
+    searchQuery,
+  ]);
 
   const toggleDraftCategory = (slug: string) => {
     setDraftCategorySlugs((prev) => {
@@ -166,6 +205,8 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
       clubSlug: draftClubSlug,
       categorySlugs: draftCategorySlugs,
       subcategories: draftSubcategories,
+      superCategory: draftSuperCategory,
+      artistId: draftArtistId,
     });
     setFilterPanelOpen(false);
   };
@@ -174,12 +215,40 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
     setDraftClubSlug('');
     setDraftCategorySlugs([]);
     setDraftSubcategories([]);
+    setDraftSuperCategory('all');
+    setDraftArtistId('');
   };
 
   const activeCategoryNames = categories
     .filter((c) => selectedCategorySlugs.includes(c.slug))
     .map((c) => c.name);
   const activeClubName = clubs.find((c) => c.slug === selectedClubSlug)?.name ?? '';
+  const activeArtistName = artists.find((a) => a.id === selectedArtistId)?.name ?? '';
+
+  const visibleArtists = useMemo(() => {
+    const productMatchIds = new Set(
+      allProducts
+        .filter((p) => {
+          if (selectedClubSlug && p.club_slug !== selectedClubSlug) return false;
+          if (
+            selectedCategorySlugs.length > 0 &&
+            !selectedCategorySlugs.includes(p.category_slug)
+          ) {
+            return false;
+          }
+          return true;
+        })
+        .map((p) => p.id)
+    );
+
+    return artists.filter((artist) => {
+      if (selectedClubSlug && artist.club_slug !== selectedClubSlug) return false;
+      if (selectedCategorySlugs.length > 0) {
+        return (artist.product_ids ?? []).some((pid) => productMatchIds.has(pid));
+      }
+      return true;
+    });
+  }, [artists, allProducts, selectedClubSlug, selectedCategorySlugs]);
 
   return (
     <section
@@ -203,9 +272,9 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
       </div>
 
       {/* Clean Sticky Search + Sort + Filter Drawer Trigger Bar */}
-      <div className="sf-sticky-catalog-bar sticky z-20 -mx-4 border-b border-[#0A0A0A]/[0.12] bg-[#FFFFFF]/95 px-4 py-3 backdrop-blur-md sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8">
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="relative min-w-[160px] flex-1">
+      <div className="sf-sticky-catalog-bar sticky z-20 -mx-4 border-b border-[#0A0A0A]/[0.12] bg-[#FFFFFF]/95 px-4 py-3.5 backdrop-blur-md sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8">
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
+          <div className="relative flex-1">
             <Search
               className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#737373]"
               aria-hidden="true"
@@ -216,7 +285,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
               onChange={(e) => onSearchChange(e.target.value)}
               placeholder="Search pieces, crafts, or clubs…"
               aria-label="Search catalog products"
-              className="w-full border border-[#0A0A0A]/[0.16] bg-[#F7F7F7] py-2.5 pl-9 pr-8 text-xs text-[#0A0A0A] placeholder:text-[#737373] focus:border-[#0A0A0A] focus:bg-[#FFFFFF] focus:outline-none"
+              className="w-full border border-[#0A0A0A]/[0.16] bg-[#F7F7F7] py-2 pl-9 pr-8 text-xs text-[#0A0A0A] placeholder:text-[#737373] focus:border-[#0A0A0A] focus:bg-[#FFFFFF] focus:outline-none sm:py-2.5"
             />
             {searchQuery && (
               <button
@@ -230,57 +299,93 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
             )}
           </div>
 
-          <button
-            type="button"
-            onClick={onToggleWishlistOnly}
-            aria-pressed={wishlistOnly}
-            className={`inline-flex shrink-0 items-center gap-1.5 border px-3 py-2.5 text-[10px] font-semibold uppercase tracking-[0.08em] transition-colors sm:text-[11px] ${
-              wishlistOnly
-                ? 'border-[#0A0A0A] bg-[#0A0A0A] text-[#FFFFFF]'
-                : 'border-[#0A0A0A]/[0.2] bg-[#FFFFFF] text-[#0A0A0A] hover:border-[#0A0A0A] hover:bg-[#F7F7F7]'
-            }`}
-          >
-            <Heart className={`h-3.5 w-3.5 ${wishlistOnly ? 'fill-current' : ''}`} aria-hidden="true" />
-            <span className="hidden sm:inline">Saved</span>
-            {wishlistIds.length > 0 && (
-              <span className="tabular-nums opacity-80">({wishlistIds.length})</span>
-            )}
-          </button>
+          <div className="grid grid-cols-3 gap-2 sm:flex sm:items-center">
+            <button
+              type="button"
+              onClick={onToggleWishlistOnly}
+              aria-pressed={wishlistOnly}
+              className={`inline-flex items-center justify-center gap-1.5 border px-2.5 py-2 text-[10px] font-semibold uppercase tracking-[0.07em] transition-colors sm:px-3 sm:py-2.5 sm:text-[11px] ${
+                wishlistOnly
+                  ? 'border-[#0A0A0A] bg-[#0A0A0A] text-[#FFFFFF]'
+                  : 'border-[#0A0A0A]/[0.2] bg-[#FFFFFF] text-[#0A0A0A] hover:border-[#0A0A0A] hover:bg-[#F7F7F7]'
+              }`}
+            >
+              <Heart className={`h-3 w-3 sm:h-3.5 sm:w-3.5 ${wishlistOnly ? 'fill-current' : ''}`} aria-hidden="true" />
+              <span>Saved</span>
+              {wishlistIds.length > 0 && (
+                <span className="tabular-nums opacity-80">({wishlistIds.length})</span>
+              )}
+            </button>
 
-          <select
-            aria-label="Sort products"
-            value={sortBy}
-            onChange={(e) => onSortChange(e.target.value as CatalogSortOption)}
-            className="shrink-0 border border-[#0A0A0A]/[0.2] bg-[#FFFFFF] px-2.5 py-2.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-[#0A0A0A] focus:border-[#0A0A0A] focus:outline-none sm:px-3 sm:text-[11px]"
-          >
-            <option value="featured">Sort: Featured</option>
-            <option value="newest">Sort: Newest</option>
-            <option value="price_asc">Price: Low–High</option>
-            <option value="price_desc">Price: High–Low</option>
-          </select>
+            <select
+              aria-label="Sort products"
+              value={sortBy}
+              onChange={(e) => onSortChange(e.target.value as CatalogSortOption)}
+              className="border border-[#0A0A0A]/[0.2] bg-[#FFFFFF] px-2 py-2 text-[10px] font-semibold uppercase tracking-[0.05em] text-[#0A0A0A] focus:border-[#0A0A0A] focus:outline-none sm:px-3 sm:py-2.5 sm:text-[11px]"
+            >
+              <option value="featured">Featured</option>
+              <option value="newest">Newest</option>
+              <option value="price_asc">Price ↑</option>
+              <option value="price_desc">Price ↓</option>
+            </select>
 
-          <button
-            type="button"
-            onClick={openFilterPanel}
-            className={`inline-flex shrink-0 items-center gap-1.5 border px-3.5 py-2.5 text-[10px] font-semibold uppercase tracking-[0.08em] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0A0A0A] sm:px-4 sm:text-[11px] ${
-              activeFilterCount > 0
-                ? 'border-[#0A0A0A] bg-[#0A0A0A] text-[#FFFFFF]'
-                : 'border-[#0A0A0A]/[0.2] bg-[#FFFFFF] text-[#0A0A0A] hover:border-[#0A0A0A] hover:bg-[#F7F7F7]'
-            }`}
-          >
-            <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Filter</span>
-            {activeFilterCount > 0 && (
-              <span className="inline-flex h-4 min-w-[16px] items-center justify-center bg-[#FFFFFF] px-1 text-[10px] font-bold text-[#0A0A0A] tabular-nums">
-                {activeFilterCount}
-              </span>
-            )}
-          </button>
+            <button
+              type="button"
+              onClick={openFilterPanel}
+              className={`inline-flex items-center justify-center gap-1.5 border px-2.5 py-2 text-[10px] font-semibold uppercase tracking-[0.07em] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0A0A0A] sm:px-4 sm:py-2.5 sm:text-[11px] ${
+                activeFilterCount > 0
+                  ? 'border-[#0A0A0A] bg-[#0A0A0A] text-[#FFFFFF]'
+                  : 'border-[#0A0A0A]/[0.2] bg-[#FFFFFF] text-[#0A0A0A] hover:border-[#0A0A0A] hover:bg-[#F7F7F7]'
+              }`}
+            >
+              <SlidersHorizontal className="h-3 w-3 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
+              <span>Filter</span>
+              {activeFilterCount > 0 && (
+                <span className="inline-flex h-4 min-w-[16px] items-center justify-center bg-[#FFFFFF] px-1 text-[9.5px] font-bold text-[#0A0A0A] tabular-nums">
+                  {activeFilterCount}
+                </span>
+              )}
+            </button>
+          </div>
+        </div>
+
+        {/* Super Category Quick Switcher (Customizable vs Non-Customizable) */}
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          {(
+            [
+              { value: 'all', label: 'All Types' },
+              { value: 'customizable', label: 'Customizable' },
+              { value: 'non_customizable', label: 'Non-Customizable' },
+            ] as Array<{ value: SuperCategoryFilter; label: string }>
+          ).map((opt) => (
+            <button
+              key={opt.value}
+              type="button"
+              onClick={() => onSelectSuperCategory(opt.value)}
+              className={`border px-2.5 py-1 text-[9.5px] font-semibold uppercase tracking-[0.07em] transition-colors sm:px-3 sm:text-[10px] ${
+                selectedSuperCategory === opt.value
+                  ? 'border-[#0A0A0A] bg-[#0A0A0A] text-[#FFFFFF]'
+                  : 'border-[#0A0A0A]/[0.16] bg-[#FFFFFF] text-[#525252] hover:border-[#0A0A0A] hover:text-[#0A0A0A]'
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
         </div>
 
         {/* Applied Filters Summary Strip (no dragging needed — wraps cleanly) */}
         {activeFilterCount > 0 && (
           <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-[10px] uppercase tracking-[0.08em]">
+            {selectedSuperCategory !== 'all' && (
+              <span className="border border-[#0A0A0A]/20 bg-[#F7F7F7] px-2 py-1 text-[#0A0A0A]">
+                {selectedSuperCategory === 'customizable' ? 'Customizable' : 'Non-Customizable'}
+              </span>
+            )}
+            {activeArtistName && (
+              <span className="border border-[#0A0A0A]/20 bg-[#F7F7F7] px-2 py-1 text-[#0A0A0A]">
+                Artist: {activeArtistName}
+              </span>
+            )}
             {activeClubName && (
               <span className="border border-[#0A0A0A]/20 bg-[#F7F7F7] px-2 py-1 text-[#0A0A0A]">
                 Club: {activeClubName}
@@ -312,6 +417,130 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
           </div>
         )}
       </div>
+
+      {/* Artists & Sample Artworks Showcase inside Products Catalog */}
+      {visibleArtists.length > 0 && selectedSuperCategory !== 'non_customizable' && (
+        <div className="mt-7 border border-[#0A0A0A]/[0.12] bg-[#F7F7F7] p-4 sm:p-5">
+          <div className="flex flex-wrap items-end justify-between gap-2 pb-3.5">
+            <div>
+              <span className="inline-flex items-center gap-1.5 text-[9.5px] font-semibold uppercase tracking-[0.1em] text-[#737373] sm:text-[10px]">
+                <Palette className="h-3 w-3 text-[#0A0A0A] sm:h-3.5 sm:w-3.5" />
+                Customizable Product Artists
+              </span>
+              <h2 className="mt-0.5 font-serif text-lg font-medium text-[#0A0A0A] sm:text-xl">
+                Browse Artists &amp; <span className="italic">Artworks</span>
+              </h2>
+            </div>
+            {selectedArtistId && (
+              <button
+                type="button"
+                onClick={() => onSelectArtistFilter('')}
+                className="text-[10px] font-semibold uppercase tracking-[0.08em] text-[#0A0A0A] underline underline-offset-4"
+              >
+                Show All Artists
+              </button>
+            )}
+          </div>
+
+          <div className="sf-no-scrollbar flex gap-3.5 overflow-x-auto pb-1">
+            {visibleArtists.map((artist) => {
+              const isChosen = selectedArtistId === artist.id;
+              return (
+                <div
+                  key={artist.id}
+                  className={`flex w-52 shrink-0 flex-col justify-between border bg-[#FFFFFF] p-3 transition-colors sm:w-64 sm:p-3.5 ${
+                    isChosen ? 'border-[#0A0A0A] ring-1 ring-[#0A0A0A]' : 'border-[#0A0A0A]/[0.14]'
+                  }`}
+                >
+                  <div>
+                    <button
+                      type="button"
+                      onClick={() => setPortfolioArtist(artist)}
+                      className="flex w-full items-center gap-2.5 text-left group"
+                      title={`View ${artist.name}'s artworks`}
+                    >
+                      {artist.avatar_url ? (
+                        <img
+                          src={artist.avatar_url}
+                          alt={artist.name}
+                          referrerPolicy="no-referrer"
+                          onError={handleDriveImageError}
+                          className="h-9 w-9 shrink-0 rounded-full border border-[#0A0A0A]/15 object-cover"
+                        />
+                      ) : (
+                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#0A0A0A] text-[10px] font-semibold text-[#FFFFFF]">
+                          {artist.name.slice(0, 2).toUpperCase()}
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <p className="truncate text-xs font-semibold text-[#0A0A0A] group-hover:underline">
+                          {artist.name}
+                        </p>
+                        <p className="truncate text-[10px] text-[#737373]">
+                          {artist.club_name}
+                          {artist.specialty ? ` · ${artist.specialty}` : ''}
+                        </p>
+                        {(artist.rating_count ?? 0) > 0 && (
+                          <p className="mt-0.5 inline-flex items-center gap-1 text-[10px] font-semibold text-[#0A0A0A] tabular-nums">
+                            <Star className="h-2.5 w-2.5 fill-[#0A0A0A]" />
+                            <span>
+                              {(artist.rating_avg ?? 0).toFixed(1)} ({artist.rating_count})
+                            </span>
+                          </p>
+                        )}
+                      </div>
+                    </button>
+
+                    {artist.artwork_urls.length > 0 && (
+                      <div className="mt-2.5 grid grid-cols-3 gap-1.5">
+                        {artist.artwork_urls.slice(0, 3).map((url, idx) => (
+                          <button
+                            key={url}
+                            type="button"
+                            onClick={() => setPortfolioArtist(artist)}
+                            className="aspect-square overflow-hidden border border-[#0A0A0A]/10 bg-[#F7F7F7]"
+                            title={`View ${artist.name}'s artworks`}
+                          >
+                            <img
+                              src={url}
+                              alt={`${artist.name} sample ${idx + 1}`}
+                              referrerPolicy="no-referrer"
+                              onError={handleDriveImageError}
+                              className="h-full w-full object-cover"
+                            />
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="mt-3 flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setPortfolioArtist(artist)}
+                      className="inline-flex flex-1 items-center justify-center gap-1 border border-[#0A0A0A]/20 bg-[#FFFFFF] px-2 py-1.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-[#0A0A0A] hover:border-[#0A0A0A]"
+                    >
+                      <Eye className="h-3 w-3" />
+                      <span>Artworks ({artist.artwork_urls.length})</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onSelectArtistFilter(isChosen ? '' : artist.id)}
+                      className={`px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-[0.06em] transition-colors ${
+                        isChosen
+                          ? 'bg-[#0A0A0A] text-[#FFFFFF]'
+                          : 'border border-[#0A0A0A] bg-[#FFFFFF] text-[#0A0A0A] hover:bg-[#0A0A0A] hover:text-[#FFFFFF]'
+                      }`}
+                    >
+                      {isChosen ? 'Selected' : 'Filter'}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Body States */}
       {error ? (
@@ -380,7 +609,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
           )}
         </div>
       ) : (
-        <div className="mt-8 grid grid-cols-2 gap-3.5 sm:gap-6 md:grid-cols-3 lg:grid-cols-4">
+        <div className="mt-7 grid grid-cols-2 gap-4 sm:mt-8 sm:gap-6 md:grid-cols-3 lg:grid-cols-4">
           {products.map((product) => (
             <ProductCard
               key={product.id}
@@ -396,9 +625,11 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
       )}
 
       {/* Slide-Over Monochrome Filter Side Panel */}
-      {filterPanelOpen && (
-        <div
-          className="fixed inset-0 z-50 flex justify-end bg-[#0A0A0A]/55 backdrop-blur-[2px]"
+      {filterPanelOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-50 flex justify-end bg-[#0A0A0A]/55 backdrop-blur-[2px]"
           role="dialog"
           aria-modal="true"
           aria-labelledby="sf-filter-title"
@@ -430,8 +661,37 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
 
             {/* Scrollable Filter Sections */}
             <div className="flex-1 space-y-7 overflow-y-auto px-5 py-6 sm:px-6">
-              {/* 1. Multi-Select Categories */}
+              {/* 0. Super Category */}
               <div>
+                <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#0A0A0A]">
+                  Super Category
+                </p>
+                <div className="mt-3 grid grid-cols-3 gap-2">
+                  {(
+                    [
+                      { value: 'all', label: 'All' },
+                      { value: 'customizable', label: 'Customizable' },
+                      { value: 'non_customizable', label: 'Non-Custom' },
+                    ] as Array<{ value: SuperCategoryFilter; label: string }>
+                  ).map((opt) => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => setDraftSuperCategory(opt.value)}
+                      className={`border px-2.5 py-2 text-[11px] font-medium uppercase tracking-[0.06em] transition-colors ${
+                        draftSuperCategory === opt.value
+                          ? 'border-[#0A0A0A] bg-[#0A0A0A] text-[#FFFFFF]'
+                          : 'border-[#0A0A0A]/[0.14] bg-[#FFFFFF] text-[#525252] hover:border-[#0A0A0A] hover:text-[#0A0A0A]'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* 1. Multi-Select Categories */}
+              <div className="border-t border-[#0A0A0A]/[0.12] pt-6">
                 <div className="flex items-center justify-between">
                   <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#0A0A0A]">
                     Categories (Select Multiple)
@@ -593,8 +853,16 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
               </div>
             </div>
           </aside>
-        </div>
-      )}
+        </div>,
+          document.body
+        )}
+
+      <ArtistPortfolioModal
+        artist={portfolioArtist}
+        isSelected={Boolean(portfolioArtist && selectedArtistId === portfolioArtist.id)}
+        onSelectArtist={(artist) => onSelectArtistFilter(artist.id)}
+        onClose={() => setPortfolioArtist(null)}
+      />
     </section>
   );
 };

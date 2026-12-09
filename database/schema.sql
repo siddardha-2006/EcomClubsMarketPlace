@@ -117,6 +117,7 @@ CREATE TABLE IF NOT EXISTS products (
     title          VARCHAR(180) NOT NULL,
     slug           VARCHAR(200) NOT NULL,
     description    TEXT NOT NULL DEFAULT '',
+    original_price NUMERIC(10, 2) NULL CHECK (original_price IS NULL OR original_price >= 0),
     price          NUMERIC(10, 2) NOT NULL CHECK (price >= 0),
     stock_quantity INTEGER NOT NULL DEFAULT 0 CHECK (stock_quantity >= 0),
     status         VARCHAR(20) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'published', 'archived')),
@@ -124,6 +125,8 @@ CREATE TABLE IF NOT EXISTS products (
     image_urls     JSONB NOT NULL DEFAULT '[]'::jsonb,
     is_spotlight   BOOLEAN NOT NULL DEFAULT FALSE,
     is_highlighted BOOLEAN NOT NULL DEFAULT FALSE,
+    is_customizable BOOLEAN NOT NULL DEFAULT FALSE,
+    allow_reference_image BOOLEAN NOT NULL DEFAULT FALSE,
     created_by     UUID NULL REFERENCES users(id) ON DELETE SET NULL,
     created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -136,12 +139,16 @@ ALTER TABLE products ADD COLUMN IF NOT EXISTS subcategory VARCHAR(120) NOT NULL 
 ALTER TABLE products ADD COLUMN IF NOT EXISTS image_urls JSONB NOT NULL DEFAULT '[]'::jsonb;
 ALTER TABLE products ADD COLUMN IF NOT EXISTS is_spotlight BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE products ADD COLUMN IF NOT EXISTS is_highlighted BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE products ADD COLUMN IF NOT EXISTS is_customizable BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE products ADD COLUMN IF NOT EXISTS allow_reference_image BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE products ADD COLUMN IF NOT EXISTS original_price NUMERIC(10, 2) NULL CHECK (original_price IS NULL OR original_price >= 0);
 ALTER TABLE products DROP COLUMN IF EXISTS model_glb_url;
 
 CREATE INDEX IF NOT EXISTS idx_products_club_id ON products (club_id);
 CREATE INDEX IF NOT EXISTS idx_products_category_id ON products (category_id);
 CREATE INDEX IF NOT EXISTS idx_products_status ON products (status);
 CREATE INDEX IF NOT EXISTS idx_products_stock ON products (stock_quantity);
+CREATE INDEX IF NOT EXISTS idx_products_is_customizable ON products (is_customizable);
 CREATE INDEX IF NOT EXISTS idx_products_created_at ON products (created_at DESC);
 
 DROP TRIGGER IF EXISTS trg_products_updated_at ON products;
@@ -149,6 +156,41 @@ CREATE TRIGGER trg_products_updated_at
     BEFORE UPDATE ON products
     FOR EACH ROW
     EXECUTE FUNCTION set_updated_at();
+
+-- -----------------------------------------------------------------------------
+-- 3a. Artists & Product-Artist Assignments (For Customizable Products)
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS artists (
+    id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    club_id      UUID NOT NULL REFERENCES clubs(id) ON DELETE CASCADE,
+    name         VARCHAR(120) NOT NULL,
+    specialty    VARCHAR(180) NOT NULL DEFAULT '',
+    bio          TEXT NOT NULL DEFAULT '',
+    avatar_url   TEXT NULL,
+    artwork_urls JSONB NOT NULL DEFAULT '[]'::jsonb,
+    is_active    BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_artists_club_id ON artists (club_id);
+CREATE INDEX IF NOT EXISTS idx_artists_is_active ON artists (is_active);
+
+DROP TRIGGER IF EXISTS trg_artists_updated_at ON artists;
+CREATE TRIGGER trg_artists_updated_at
+    BEFORE UPDATE ON artists
+    FOR EACH ROW
+    EXECUTE FUNCTION set_updated_at();
+
+CREATE TABLE IF NOT EXISTS product_artists (
+    product_id UUID NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+    artist_id  UUID NOT NULL REFERENCES artists(id) ON DELETE CASCADE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (product_id, artist_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_product_artists_product_id ON product_artists (product_id);
+CREATE INDEX IF NOT EXISTS idx_product_artists_artist_id ON product_artists (artist_id);
 
 -- -----------------------------------------------------------------------------
 -- 3b. Orders & Order Items Tables (Club-Maintained Order Tracking)
@@ -168,9 +210,15 @@ CREATE TABLE IF NOT EXISTS orders (
     delivery_tracking_url TEXT NULL,
     courier_name          VARCHAR(80) NOT NULL DEFAULT '',
     club_notes            TEXT NOT NULL DEFAULT '',
+    delivery_code         VARCHAR(6) NULL,
     created_at            TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at            TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS delivery_code VARCHAR(6) NULL;
+UPDATE orders
+SET delivery_code = LPAD((FLOOR(RANDOM() * 1000000))::int::text, 6, '0')
+WHERE delivery_code IS NULL;
 
 CREATE INDEX IF NOT EXISTS idx_orders_user_id ON orders (user_id);
 CREATE INDEX IF NOT EXISTS idx_orders_club_id ON orders (club_id);
@@ -184,16 +232,53 @@ CREATE TRIGGER trg_orders_updated_at
     EXECUTE FUNCTION set_updated_at();
 
 CREATE TABLE IF NOT EXISTS order_items (
-    id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    order_id      UUID NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
-    product_id    UUID NULL REFERENCES products(id) ON DELETE SET NULL,
-    product_title VARCHAR(180) NOT NULL,
-    thumbnail_url TEXT NOT NULL DEFAULT '',
-    unit_price    NUMERIC(10, 2) NOT NULL CHECK (unit_price >= 0),
-    quantity      INTEGER NOT NULL CHECK (quantity > 0)
+    id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    order_id            UUID NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+    product_id          UUID NULL REFERENCES products(id) ON DELETE SET NULL,
+    product_title       VARCHAR(180) NOT NULL,
+    thumbnail_url       TEXT NOT NULL DEFAULT '',
+    unit_price          NUMERIC(10, 2) NOT NULL CHECK (unit_price >= 0),
+    quantity            INTEGER NOT NULL CHECK (quantity > 0),
+    artist_id           UUID NULL REFERENCES artists(id) ON DELETE SET NULL,
+    artist_name         VARCHAR(120) NOT NULL DEFAULT '',
+    customization_note  TEXT NOT NULL DEFAULT '',
+    reference_image_url TEXT NULL
 );
 
+ALTER TABLE order_items ADD COLUMN IF NOT EXISTS artist_id UUID NULL REFERENCES artists(id) ON DELETE SET NULL;
+ALTER TABLE order_items ADD COLUMN IF NOT EXISTS artist_name VARCHAR(120) NOT NULL DEFAULT '';
+ALTER TABLE order_items ADD COLUMN IF NOT EXISTS customization_note TEXT NOT NULL DEFAULT '';
+ALTER TABLE order_items ADD COLUMN IF NOT EXISTS reference_image_url TEXT NULL;
+
 CREATE INDEX IF NOT EXISTS idx_order_items_order_id ON order_items (order_id);
+
+-- -----------------------------------------------------------------------------
+-- 3c. Customer Item & Artist Ratings (Allowed only after order is completed/delivered)
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS item_ratings (
+    id             UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    order_id       UUID NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+    order_item_id  UUID NOT NULL UNIQUE REFERENCES order_items(id) ON DELETE CASCADE,
+    user_id        UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    product_id     UUID NULL REFERENCES products(id) ON DELETE SET NULL,
+    artist_id      UUID NULL REFERENCES artists(id) ON DELETE SET NULL,
+    product_rating SMALLINT NOT NULL CHECK (product_rating BETWEEN 1 AND 5),
+    artist_rating  SMALLINT NULL CHECK (artist_rating IS NULL OR artist_rating BETWEEN 1 AND 5),
+    review_comment TEXT NOT NULL DEFAULT '',
+    created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_item_ratings_product_id ON item_ratings (product_id);
+CREATE INDEX IF NOT EXISTS idx_item_ratings_artist_id ON item_ratings (artist_id);
+CREATE INDEX IF NOT EXISTS idx_item_ratings_user_id ON item_ratings (user_id);
+CREATE INDEX IF NOT EXISTS idx_item_ratings_order_id ON item_ratings (order_id);
+
+DROP TRIGGER IF EXISTS trg_item_ratings_updated_at ON item_ratings;
+CREATE TRIGGER trg_item_ratings_updated_at
+    BEFORE UPDATE ON item_ratings
+    FOR EACH ROW
+    EXECUTE FUNCTION set_updated_at();
 
 -- -----------------------------------------------------------------------------
 -- 4. Seed Data (Initial Clubs + Default Super Admin & Club Admins)

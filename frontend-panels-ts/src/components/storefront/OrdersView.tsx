@@ -7,12 +7,14 @@ import {
   ClipboardList,
   ExternalLink,
   ImageOff,
+  KeyRound,
   MapPin,
   RefreshCw,
+  Star,
   Truck,
 } from 'lucide-react';
-import { updateCustomerOrderDelivery } from '../../api/apiClient';
-import type { Order, OrderDeliveryType, OrderStatus, User } from '../../types/models';
+import { submitCustomerItemRating, updateCustomerOrderDelivery } from '../../api/apiClient';
+import type { Order, OrderDeliveryType, OrderItem, OrderStatus, User } from '../../types/models';
 import { handleDriveImageError } from '../../utils/driveImage';
 import { formatCurrency } from './types';
 
@@ -23,6 +25,7 @@ interface OrdersViewProps {
   error: string | null;
   onRefresh: () => void;
   onOrderUpdated: (order: Order) => void;
+  onRatingSaved?: () => void;
   onGoToSignIn: () => void;
   onBrowseCatalog: () => void;
 }
@@ -69,6 +72,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
   error,
   onRefresh,
   onOrderUpdated,
+  onRatingSaved,
   onGoToSignIn,
   onBrowseCatalog,
 }) => {
@@ -79,6 +83,80 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
   const [editCampusNote, setEditCampusNote] = useState('');
   const [editError, setEditError] = useState<string | null>(null);
   const [savingEdit, setSavingEdit] = useState(false);
+
+  const [ratingItemId, setRatingItemId] = useState<string | null>(null);
+  const [draftProductRating, setDraftProductRating] = useState<number>(5);
+  const [draftArtistRating, setDraftArtistRating] = useState<number>(5);
+  const [draftReviewComment, setDraftReviewComment] = useState<string>('');
+  const [ratingError, setRatingError] = useState<string | null>(null);
+  const [savingRating, setSavingRating] = useState<boolean>(false);
+
+  const openRatingForm = (item: OrderItem) => {
+    setRatingItemId(item.id);
+    setDraftProductRating(item.product_rating ?? 5);
+    setDraftArtistRating(item.artist_rating ?? 5);
+    setDraftReviewComment(item.review_comment ?? '');
+    setRatingError(null);
+  };
+
+  const handleSaveRating = async (e: React.FormEvent, item: OrderItem) => {
+    e.preventDefault();
+    setRatingError(null);
+    setSavingRating(true);
+    try {
+      const res = await submitCustomerItemRating({
+        order_item_id: item.id,
+        product_rating: draftProductRating,
+        artist_rating: item.artist_id ? draftArtistRating : null,
+        review_comment: draftReviewComment.trim(),
+      });
+      if (res.order) {
+        onOrderUpdated(res.order);
+      }
+      onRatingSaved?.();
+      setRatingItemId(null);
+    } catch (err) {
+      setRatingError(err instanceof Error ? err.message : 'Unable to save your rating.');
+    } finally {
+      setSavingRating(false);
+    }
+  };
+
+  const renderStarPicker = (
+    heading: string,
+    subject: string,
+    value: number,
+    onChange: (next: number) => void
+  ) => (
+    <div className="space-y-1.5">
+      <div>
+        <p className="text-[10px] font-semibold uppercase tracking-[0.08em] text-[#0A0A0A]">
+          {heading}
+        </p>
+        {subject && <p className="truncate text-[11px] text-[#525252]">{subject}</p>}
+      </div>
+      <div className="flex items-center gap-2" role="radiogroup" aria-label={heading}>
+        <div className="flex items-center gap-1">
+          {[1, 2, 3, 4, 5].map((score) => (
+            <button
+              key={score}
+              type="button"
+              onClick={() => onChange(score)}
+              aria-label={`${score} out of 5 stars`}
+              className="p-0.5 text-[#0A0A0A] transition-transform hover:scale-110"
+            >
+              <Star
+                className={`h-4 w-4 ${score <= value ? 'fill-[#0A0A0A] text-[#0A0A0A]' : 'text-[#0A0A0A]/25'}`}
+              />
+            </button>
+          ))}
+        </div>
+        <span className="text-[11px] font-semibold text-[#0A0A0A] tabular-nums">
+          {value}/5
+        </span>
+      </div>
+    </div>
+  );
 
   const toggleTracking = (orderId: string) => {
     setOpenTrackingIds((prev) => ({ ...prev, [orderId]: !prev[orderId] }));
@@ -214,7 +292,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
           </button>
         </div>
       ) : (
-        <div className="mt-6 space-y-5">
+        <div className="mt-7 space-y-6">
           {orders.map((order) => {
             const isTrackingOpen = Boolean(openTrackingIds[order.id]);
             const steps =
@@ -285,38 +363,209 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                   </div>
                 </div>
 
+                {/* 6-Digit Delivery Confirmation Code (Visible ONLY to the customer) */}
+                {!isCancelled && order.delivery_code && order.status !== 'completed' && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#0A0A0A]/[0.08] bg-[#F7F7F7] px-4 py-3 sm:px-5">
+                    <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                      <KeyRound className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#0A0A0A] sm:h-4 sm:w-4" aria-hidden="true" />
+                      <div className="min-w-0">
+                        <p className="text-[9.5px] font-semibold uppercase tracking-[0.1em] text-[#0A0A0A] sm:text-[10px]">
+                          Delivery Confirmation Code
+                        </p>
+                        <p className="mt-0.5 text-[10.5px] leading-snug text-[#525252] sm:text-[11px]">
+                          Tell this 6-digit code to the club when receiving your order.
+                        </p>
+                      </div>
+                    </div>
+                    <span className="shrink-0 border border-[#0A0A0A] bg-[#FFFFFF] px-3 py-1 font-mono text-sm font-bold tracking-[0.2em] text-[#0A0A0A] tabular-nums sm:px-3.5 sm:py-1.5 sm:text-base">
+                      {order.delivery_code}
+                    </span>
+                  </div>
+                )}
+
                 {/* Ordered Items Summary */}
-                <div className="space-y-2.5 px-4 py-3.5 sm:px-5">
-                  {order.items.map((item) => (
-                    <div key={item.id} className="flex items-center justify-between gap-3 text-xs">
-                      <div className="flex min-w-0 items-center gap-2.5">
-                        {item.thumbnail_url ? (
-                          <img
-                            src={item.thumbnail_url}
-                            alt={item.product_title}
-                            referrerPolicy="no-referrer"
-                            onError={handleDriveImageError}
-                            className="h-10 w-9 shrink-0 border border-[#0A0A0A]/15 bg-[#F7F7F7] object-cover"
-                          />
-                        ) : (
-                          <div className="flex h-10 w-9 shrink-0 items-center justify-center border border-[#0A0A0A]/15 bg-[#F7F7F7]">
-                            <ImageOff className="h-3.5 w-3.5 text-[#737373]" />
+                <div className="space-y-4 px-4 py-4 sm:px-5">
+                  {order.items.map((item) => {
+                    const canRate = order.status === 'completed';
+                    const isRated = item.product_rating != null;
+                    const isEditingRating = ratingItemId === item.id;
+
+                    return (
+                      <div key={item.id} className="space-y-2 border-b border-[#0A0A0A]/[0.06] pb-2.5 last:border-b-0 last:pb-0">
+                        <div className="flex items-center justify-between gap-3 text-xs">
+                          <div className="flex min-w-0 items-center gap-2.5">
+                            {item.thumbnail_url ? (
+                              <img
+                                src={item.thumbnail_url}
+                                alt={item.product_title}
+                                referrerPolicy="no-referrer"
+                                onError={handleDriveImageError}
+                                className="h-10 w-9 shrink-0 border border-[#0A0A0A]/15 bg-[#F7F7F7] object-cover"
+                              />
+                            ) : (
+                              <div className="flex h-10 w-9 shrink-0 items-center justify-center border border-[#0A0A0A]/15 bg-[#F7F7F7]">
+                                <ImageOff className="h-3.5 w-3.5 text-[#737373]" />
+                              </div>
+                            )}
+                            <div className="min-w-0">
+                              <p className="truncate font-medium text-[#0A0A0A]">
+                                {item.product_title}
+                              </p>
+                              <p className="text-[11px] text-[#737373] tabular-nums">
+                                Qty {item.quantity} × {formatCurrency(item.unit_price)}
+                              </p>
+                              {(item.artist_name || item.customization_note || item.reference_image_url) && (
+                                <div className="mt-1.5 space-y-1 border-l-2 border-[#0A0A0A]/25 pl-2 text-[11px] text-[#525252]">
+                                  {item.artist_name && (
+                                    <p className="font-medium text-[#0A0A0A]">
+                                      Artist: {item.artist_name}
+                                    </p>
+                                  )}
+                                  {item.customization_note && (
+                                    <p className="whitespace-pre-line">
+                                      <span className="font-medium text-[#0A0A0A]">Customization:</span>{' '}
+                                      {item.customization_note}
+                                    </p>
+                                  )}
+                                  {item.reference_image_url && (
+                                    <a
+                                      href={item.reference_image_url}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="inline-flex items-center gap-1 font-medium text-[#0A0A0A] underline underline-offset-2"
+                                    >
+                                      <span>View Reference Image</span>
+                                      <ExternalLink className="h-3 w-3" />
+                                    </a>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                          <span className="shrink-0 font-semibold text-[#0A0A0A] tabular-nums">
+                            {formatCurrency(item.unit_price * item.quantity)}
+                          </span>
+                        </div>
+
+                        {/* Customer Rating Section (Strictly available after delivery / completed) */}
+                        {canRate && (
+                          <div className="bg-[#F7F7F7] px-3 py-2.5 text-[11px]">
+                            {isEditingRating ? (
+                              <form
+                                onSubmit={(e) => void handleSaveRating(e, item)}
+                                className="space-y-3"
+                              >
+                                {ratingError && (
+                                  <p className="border border-[#0A0A0A] bg-[#FFFFFF] px-2.5 py-1.5 text-[11px] text-[#0A0A0A]">
+                                    {ratingError}
+                                  </p>
+                                )}
+                                <div className="border border-[#0A0A0A]/[0.12] bg-[#FFFFFF] p-3">
+                                  {renderStarPicker(
+                                    'Product Review',
+                                    item.product_title,
+                                    draftProductRating,
+                                    setDraftProductRating
+                                  )}
+                                </div>
+                                {item.artist_id && (
+                                  <div className="border border-[#0A0A0A]/[0.12] bg-[#FFFFFF] p-3">
+                                    {renderStarPicker(
+                                      'Artist Review',
+                                      item.artist_name || 'Assigned Artist',
+                                      draftArtistRating,
+                                      setDraftArtistRating
+                                    )}
+                                  </div>
+                                )}
+                                <div className="space-y-1">
+                                  <label className="block text-[10px] font-semibold uppercase tracking-[0.08em] text-[#525252]">
+                                    Written Feedback (Optional)
+                                  </label>
+                                  <input
+                                    type="text"
+                                    maxLength={500}
+                                    value={draftReviewComment}
+                                    onChange={(e) => setDraftReviewComment(e.target.value)}
+                                    placeholder="Share details about the product or artist…"
+                                    className="w-full border border-[#0A0A0A]/20 bg-[#FFFFFF] px-2.5 py-1.5 text-xs text-[#0A0A0A] placeholder:text-[#737373] focus:border-[#0A0A0A] focus:outline-none"
+                                  />
+                                </div>
+                                <div className="flex justify-end gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => setRatingItemId(null)}
+                                    className="border border-[#0A0A0A]/20 bg-[#FFFFFF] px-3 py-1 text-[10px] font-semibold uppercase tracking-[0.08em] text-[#525252]"
+                                  >
+                                    Cancel
+                                  </button>
+                                  <button
+                                    type="submit"
+                                    disabled={savingRating}
+                                    className="bg-[#0A0A0A] px-3.5 py-1 text-[10px] font-semibold uppercase tracking-[0.08em] text-[#FFFFFF] disabled:opacity-50"
+                                  >
+                                    {savingRating ? 'Saving…' : 'Submit Rating'}
+                                  </button>
+                                </div>
+                              </form>
+                            ) : isRated ? (
+                              <div className="flex flex-wrap items-start justify-between gap-3">
+                                <div className="space-y-2">
+                                  <div>
+                                    <p className="text-[10px] font-semibold uppercase tracking-[0.08em] text-[#525252]">
+                                      Product Review
+                                    </p>
+                                    <p className="mt-0.5 inline-flex items-center gap-1.5 font-semibold text-[#0A0A0A] tabular-nums">
+                                      <Star className="h-3.5 w-3.5 fill-[#0A0A0A] text-[#0A0A0A]" />
+                                      <span>{item.product_rating}/5</span>
+                                    </p>
+                                  </div>
+                                  {item.artist_id && item.artist_rating != null && (
+                                    <div>
+                                      <p className="text-[10px] font-semibold uppercase tracking-[0.08em] text-[#525252]">
+                                        Artist Review · {item.artist_name}
+                                      </p>
+                                      <p className="mt-0.5 inline-flex items-center gap-1.5 font-semibold text-[#0A0A0A] tabular-nums">
+                                        <Star className="h-3.5 w-3.5 fill-[#0A0A0A] text-[#0A0A0A]" />
+                                        <span>{item.artist_rating}/5</span>
+                                      </p>
+                                    </div>
+                                  )}
+                                  {item.review_comment && (
+                                    <p className="text-[11px] text-[#525252]">
+                                      &ldquo;{item.review_comment}&rdquo;
+                                    </p>
+                                  )}
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => openRatingForm(item)}
+                                  className="text-[10px] font-semibold uppercase tracking-[0.08em] text-[#0A0A0A] underline underline-offset-4 hover:text-[#525252]"
+                                >
+                                  Edit Rating
+                                </button>
+                              </div>
+                            ) : (
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <span className="text-[#525252]">
+                                  Delivered — share your rating for this{' '}
+                                  {item.artist_id ? 'product & artist' : 'product'}.
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => openRatingForm(item)}
+                                  className="inline-flex items-center gap-1 bg-[#0A0A0A] px-3 py-1 text-[10px] font-semibold uppercase tracking-[0.08em] text-[#FFFFFF] hover:bg-[#262626]"
+                                >
+                                  <Star className="h-3 w-3 fill-current" />
+                                  <span>{item.artist_id ? 'Rate Product & Artist' : 'Rate Product'}</span>
+                                </button>
+                              </div>
+                            )}
                           </div>
                         )}
-                        <div className="min-w-0">
-                          <p className="truncate font-medium text-[#0A0A0A]">
-                            {item.product_title}
-                          </p>
-                          <p className="text-[11px] text-[#737373] tabular-nums">
-                            Qty {item.quantity} × {formatCurrency(item.unit_price)}
-                          </p>
-                        </div>
                       </div>
-                      <span className="shrink-0 font-semibold text-[#0A0A0A] tabular-nums">
-                        {formatCurrency(item.unit_price * item.quantity)}
-                      </span>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
 
                 {/* Order Tracking Dropdown Trigger (only expands when user taps) */}

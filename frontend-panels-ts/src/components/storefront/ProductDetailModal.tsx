@@ -1,8 +1,30 @@
 import React, { useEffect, useState } from 'react';
-import { ChevronLeft, ChevronRight, Heart, ImageOff, Minus, Plus, ShoppingBag, X } from 'lucide-react';
-import type { Product } from '../../types/models';
-import { handleDriveImageError } from '../../utils/driveImage';
-import { formatCurrency, getProductImages } from './types';
+import { createPortal } from 'react-dom';
+import {
+  AlertCircle,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Eye,
+  Heart,
+  ImageOff,
+  Link2,
+  Minus,
+  Palette,
+  Plus,
+  ShoppingBag,
+  Star,
+  X,
+} from 'lucide-react';
+import type { Artist, Product } from '../../types/models';
+import { handleDriveImageError, normalizeImageUrl } from '../../utils/driveImage';
+import { ArtistPortfolioModal } from './ArtistPortfolioModal';
+import {
+  formatCurrency,
+  getDiscountMetrics,
+  getProductImages,
+  type ProductCustomizationSelection,
+} from './types';
 
 interface ProductDetailModalProps {
   product: Product | null;
@@ -10,7 +32,11 @@ interface ProductDetailModalProps {
   isWishlisted?: boolean;
   onToggleWishlist?: (product: Product) => void;
   onClose: () => void;
-  onAddToBag: (product: Product, quantity: number) => void;
+  onAddToBag: (
+    product: Product,
+    quantity: number,
+    customization?: ProductCustomizationSelection
+  ) => void;
 }
 
 export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
@@ -26,11 +52,22 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
   const [brokenUrls, setBrokenUrls] = useState<Record<string, boolean>>({});
   const [addedFeedback, setAddedFeedback] = useState(false);
 
+  const [selectedArtistId, setSelectedArtistId] = useState<string>('');
+  const [customizationNote, setCustomizationNote] = useState<string>('');
+  const [referenceImageInput, setReferenceImageInput] = useState<string>('');
+  const [customError, setCustomError] = useState<string | null>(null);
+  const [portfolioArtist, setPortfolioArtist] = useState<Artist | null>(null);
+
   useEffect(() => {
     setImageIndex(0);
     setQuantity(1);
     setBrokenUrls({});
     setAddedFeedback(false);
+    setSelectedArtistId(product?.artists?.[0]?.id ?? '');
+    setCustomizationNote('');
+    setReferenceImageInput('');
+    setCustomError(null);
+    setPortfolioArtist(null);
   }, [product?.id]);
 
   useEffect(() => {
@@ -52,7 +89,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
     };
   }, [product, onClose]);
 
-  if (!product) return null;
+  if (!product || typeof document === 'undefined') return null;
 
   const images = getProductImages(product);
   const currentUrl = images[imageIndex] ?? '';
@@ -85,18 +122,76 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
     setImageIndex((prev) => (prev + 1) % images.length);
   };
 
+  const productArtists = product.artists ?? [];
+  const isCustomizable = Boolean(product.is_customizable);
+  const allowRefImage = isCustomizable && Boolean(product.allow_reference_image);
+  const discount = getDiscountMetrics(product.price, product.original_price);
+
+  const refUrlValidation = referenceImageInput.trim()
+    ? normalizeImageUrl(referenceImageInput.trim())
+    : null;
+  const refPreviewUrl =
+    refUrlValidation && refUrlValidation.ok ? refUrlValidation.url : null;
+
   const handleSubmitAdd = () => {
     if (availableToAdd <= 0) return;
+    setCustomError(null);
+
+    let chosenArtistId: string | null = null;
+    let chosenArtistName = '';
+    let finalRefUrl: string | null = null;
+
+    if (isCustomizable) {
+      if (productArtists.length > 0) {
+        const chosen = productArtists.find((a) => a.id === selectedArtistId);
+        if (!chosen) {
+          setCustomError('Please choose an artist for this customizable product.');
+          return;
+        }
+        chosenArtistId = chosen.id;
+        chosenArtistName = chosen.name;
+      }
+
+      if (!customizationNote.trim()) {
+        setCustomError('Please describe the customization you want before adding to bag.');
+        return;
+      }
+
+      if (allowRefImage && referenceImageInput.trim()) {
+        const normalized = normalizeImageUrl(referenceImageInput.trim());
+        if (!normalized.ok) {
+          setCustomError(normalized.error);
+          return;
+        }
+        finalRefUrl = normalized.url;
+      }
+    }
+
     const clampedQty = Math.min(quantity, availableToAdd);
-    onAddToBag(product, clampedQty);
+    onAddToBag(
+      product,
+      clampedQty,
+      isCustomizable
+        ? {
+            artistId: chosenArtistId,
+            artistName: chosenArtistName,
+            customizationNote: customizationNote.trim(),
+            referenceImageUrl: finalRefUrl,
+          }
+        : undefined
+    );
     setAddedFeedback(true);
     setQuantity(1);
+    if (isCustomizable) {
+      setCustomizationNote('');
+      setReferenceImageInput('');
+    }
     window.setTimeout(() => setAddedFeedback(false), 1600);
   };
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-[#0A0A0A]/65 backdrop-blur-[2px] md:items-center md:p-6"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0A0A0A]/65 p-3 backdrop-blur-[2px] md:p-6"
       role="dialog"
       aria-modal="true"
       aria-labelledby="sf-detail-title"
@@ -107,15 +202,15 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
         onClick={(e) => e.stopPropagation()}
       >
         {/* Sticky top bar for mobile close + editorial label */}
-        <div className="sticky top-0 z-20 flex items-center justify-between border-b border-[#0A0A0A]/[0.12] bg-[#FFFFFF]/95 px-4 py-3 backdrop-blur-md md:hidden">
-          <span className="text-[11px] font-medium uppercase tracking-[0.08em] text-[#525252]">
+        <div className="sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-[#0A0A0A]/[0.12] bg-[#FFFFFF]/95 px-4 py-3 backdrop-blur-md md:hidden">
+          <span className="min-w-0 truncate text-[11px] font-medium uppercase tracking-[0.08em] text-[#525252]">
             {product.club_name}
           </span>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close product details"
-            className="inline-flex h-8 w-8 items-center justify-center border border-[#0A0A0A]/[0.14] bg-[#FFFFFF] text-[#0A0A0A] hover:bg-[#0A0A0A] hover:text-[#FFFFFF]"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center border border-[#0A0A0A]/[0.14] bg-[#FFFFFF] text-[#0A0A0A] hover:bg-[#0A0A0A] hover:text-[#FFFFFF]"
           >
             <X className="h-4 w-4" />
           </button>
@@ -123,7 +218,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
 
         {/* Left Column: Multi-Image Google Drive Gallery */}
         <div className="flex flex-col border-b border-[#0A0A0A]/[0.12] bg-[#F7F7F7] md:col-span-6 md:border-b-0 md:border-r">
-          <div className="relative aspect-square max-h-[42vh] w-full overflow-hidden bg-[#F7F7F7] md:aspect-[4/5] md:max-h-none">
+          <div className="relative aspect-[4/3.6] max-h-[34vh] w-full overflow-hidden bg-[#F7F7F7] md:aspect-[4/5] md:max-h-none">
             {currentUrl && !brokenUrls[currentUrl] ? (
               <img
                 key={currentUrl}
@@ -209,17 +304,17 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
         </div>
 
         {/* Right Column: Editorial Specs, Description & Bag Action */}
-        <div className="flex flex-1 flex-col justify-between p-5 sm:p-7 md:col-span-6 md:overflow-y-auto">
-          <div>
-            <div className="hidden items-center justify-between border-b border-[#0A0A0A]/[0.12] pb-3 md:flex">
-              <span className="text-[11px] font-medium uppercase tracking-[0.08em] text-[#525252]">
+        <div className="flex min-w-0 flex-1 flex-col justify-between p-4 sm:p-7 md:col-span-6 md:overflow-y-auto">
+          <div className="min-w-0">
+            <div className="hidden items-center justify-between gap-3 border-b border-[#0A0A0A]/[0.12] pb-3 md:flex">
+              <span className="min-w-0 truncate text-[11px] font-medium uppercase tracking-[0.08em] text-[#525252]">
                 {product.club_name}
               </span>
               <button
                 type="button"
                 onClick={onClose}
                 aria-label="Close product details"
-                className="inline-flex h-8 w-8 items-center justify-center border border-[#0A0A0A]/[0.14] text-[#0A0A0A] transition-colors hover:bg-[#0A0A0A] hover:text-[#FFFFFF] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0A0A0A]"
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center border border-[#0A0A0A]/[0.14] text-[#0A0A0A] transition-colors hover:bg-[#0A0A0A] hover:text-[#FFFFFF] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0A0A0A]"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -228,16 +323,37 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
             <div className="mt-1 md:mt-5">
               <h2
                 id="sf-detail-title"
-                className="font-serif text-3xl font-medium leading-tight text-[#0A0A0A]"
+                className="break-words font-serif text-2xl font-medium leading-tight text-[#0A0A0A] sm:text-3xl"
               >
                 {product.title}
               </h2>
-              <p className="mt-2 font-serif text-xl italic text-[#525252] tabular-nums">
-                {formatCurrency(product.price)}
-              </p>
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <p className="font-serif text-xl font-semibold text-[#0A0A0A] tabular-nums sm:text-2xl">
+                  {formatCurrency(product.price)}
+                </p>
+                {discount.hasDiscount && (
+                  <>
+                    <p className="font-serif text-base italic text-[#737373] line-through tabular-nums sm:text-lg">
+                      {formatCurrency(discount.originalPrice)}
+                    </p>
+                    <span className="bg-[#0A0A0A] px-2 py-0.5 text-[9.5px] font-bold uppercase tracking-[0.08em] text-[#FFFFFF] tabular-nums sm:px-2.5 sm:text-[10px]">
+                      {discount.discountPercent}% OFF · Save {formatCurrency(discount.savingsAmount)}
+                    </span>
+                  </>
+                )}
+              </div>
+              {(product.rating_count ?? 0) > 0 && (
+                <div className="mt-2 inline-flex items-center gap-1.5 border border-[#0A0A0A]/15 bg-[#F7F7F7] px-2.5 py-1 text-[11px] font-semibold text-[#0A0A0A] tabular-nums">
+                  <Star className="h-3.5 w-3.5 fill-[#0A0A0A] text-[#0A0A0A]" aria-hidden="true" />
+                  <span>{(product.rating_avg ?? 0).toFixed(1)} / 5</span>
+                  <span className="font-normal text-[#525252]">
+                    ({product.rating_count} {product.rating_count === 1 ? 'rating' : 'ratings'})
+                  </span>
+                </div>
+              )}
             </div>
 
-            <p className="mt-4 text-sm leading-relaxed text-[#525252]">
+            <p className="mt-4 break-words text-sm leading-relaxed text-[#525252]">
               {product.description?.trim()
                 ? product.description
                 : 'Handcrafted student club release available for campus pickup.'}
@@ -245,34 +361,254 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
 
             {/* Hairline <dl> Specs Rhythm */}
             <dl className="mt-6 border-t border-[#0A0A0A]/[0.12] text-xs">
-              <div className="flex items-center justify-between border-b border-[#0A0A0A]/[0.12] py-2.5">
-                <dt className="uppercase tracking-[0.08em] text-[#737373]">Club</dt>
-                <dd className="font-medium text-[#0A0A0A]">{product.club_name}</dd>
+              <div className="flex items-start justify-between gap-4 border-b border-[#0A0A0A]/[0.12] py-2.5">
+                <dt className="shrink-0 whitespace-nowrap uppercase tracking-[0.08em] text-[#737373]">
+                  Club
+                </dt>
+                <dd className="min-w-0 flex-1 break-words text-right font-medium text-[#0A0A0A]">
+                  {product.club_name}
+                </dd>
               </div>
-              <div className="flex items-center justify-between border-b border-[#0A0A0A]/[0.12] py-2.5">
-                <dt className="uppercase tracking-[0.08em] text-[#737373]">Category</dt>
-                <dd className="font-medium text-[#0A0A0A]">
+              <div className="flex items-start justify-between gap-4 border-b border-[#0A0A0A]/[0.12] py-2.5">
+                <dt className="shrink-0 whitespace-nowrap uppercase tracking-[0.08em] text-[#737373]">
+                  Super Category
+                </dt>
+                <dd className="min-w-0 flex-1 break-words text-right font-medium text-[#0A0A0A]">
+                  {isCustomizable ? 'Customizable' : 'Non-Customizable'}
+                </dd>
+              </div>
+              <div className="flex items-start justify-between gap-4 border-b border-[#0A0A0A]/[0.12] py-2.5">
+                <dt className="shrink-0 whitespace-nowrap uppercase tracking-[0.08em] text-[#737373]">
+                  Category
+                </dt>
+                <dd className="min-w-0 flex-1 break-words text-right font-medium text-[#0A0A0A]">
                   {product.category_name || 'Others'}
                   {product.subcategory ? ` · ${product.subcategory}` : ''}
                 </dd>
               </div>
-              <div className="flex items-center justify-between border-b border-[#0A0A0A]/[0.12] py-2.5">
-                <dt className="uppercase tracking-[0.08em] text-[#737373]">Availability</dt>
-                <dd className="font-medium text-[#0A0A0A] tabular-nums">{availabilityLabel}</dd>
-              </div>
-              <div className="flex items-center justify-between border-b border-[#0A0A0A]/[0.12] py-2.5">
-                <dt className="uppercase tracking-[0.08em] text-[#737373]">Price</dt>
-                <dd className="font-medium text-[#0A0A0A] tabular-nums">
-                  {formatCurrency(product.price)}
+              <div className="flex items-start justify-between gap-4 border-b border-[#0A0A0A]/[0.12] py-2.5">
+                <dt className="shrink-0 whitespace-nowrap uppercase tracking-[0.08em] text-[#737373]">
+                  Availability
+                </dt>
+                <dd className="min-w-0 flex-1 break-words text-right font-medium text-[#0A0A0A] tabular-nums">
+                  {availabilityLabel}
                 </dd>
               </div>
-              <div className="flex items-center justify-between border-b border-[#0A0A0A]/[0.12] py-2.5">
-                <dt className="uppercase tracking-[0.08em] text-[#737373]">Images</dt>
-                <dd className="font-medium text-[#0A0A0A] tabular-nums">
+              <div className="flex items-start justify-between gap-4 border-b border-[#0A0A0A]/[0.12] py-2.5">
+                <dt className="shrink-0 whitespace-nowrap uppercase tracking-[0.08em] text-[#737373]">
+                  Price
+                </dt>
+                <dd className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-2 text-right font-medium text-[#0A0A0A] tabular-nums">
+                  {discount.hasDiscount && (
+                    <span className="text-[#737373] line-through">
+                      {formatCurrency(discount.originalPrice)}
+                    </span>
+                  )}
+                  <span>{formatCurrency(product.price)}</span>
+                </dd>
+              </div>
+              <div className="flex items-start justify-between gap-4 border-b border-[#0A0A0A]/[0.12] py-2.5">
+                <dt className="shrink-0 whitespace-nowrap uppercase tracking-[0.08em] text-[#737373]">
+                  Images
+                </dt>
+                <dd className="min-w-0 flex-1 text-right font-medium text-[#0A0A0A] tabular-nums">
                   {images.length} {images.length === 1 ? 'photo' : 'photos'}
                 </dd>
               </div>
             </dl>
+
+            {/* Customization Workflow (Artist Choice, Description, Extra Charges Notice & Portrait Ref Link) */}
+            {isCustomizable && (
+              <div className="mt-5 space-y-4 border border-[#0A0A0A]/[0.16] bg-[#F7F7F7] p-4">
+                <div className="flex items-center justify-between border-b border-[#0A0A0A]/[0.12] pb-2">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-[#0A0A0A]">
+                    <Palette className="h-3.5 w-3.5" aria-hidden="true" />
+                    Customize This Piece
+                  </span>
+                  <span className="text-[10px] uppercase tracking-[0.06em] text-[#525252]">
+                    {productArtists.length > 0
+                      ? `${productArtists.length} ${productArtists.length === 1 ? 'Artist' : 'Artists'}`
+                      : 'Club Crafted'}
+                  </span>
+                </div>
+
+                {/* Artist Selector with Sample Artworks Preview */}
+                {productArtists.length > 0 && (
+                  <div className="space-y-2">
+                    <p className="text-[10px] font-semibold uppercase tracking-[0.08em] text-[#525252]">
+                      Choose Your Artist * (Tap &ldquo;View Artworks&rdquo; to see samples)
+                    </p>
+                    <div className="space-y-2">
+                      {productArtists.map((artist) => {
+                        const selected = selectedArtistId === artist.id;
+                        return (
+                          <div
+                            key={artist.id}
+                            className={`flex items-center justify-between gap-2.5 border p-2.5 transition-colors ${
+                              selected
+                                ? 'border-[#0A0A0A] bg-[#FFFFFF]'
+                                : 'border-[#0A0A0A]/[0.14] bg-[#FFFFFF]/70 hover:border-[#0A0A0A]/50'
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => setSelectedArtistId(artist.id)}
+                              className="flex flex-1 items-center gap-2.5 text-left min-w-0"
+                            >
+                              <span
+                                className={`flex h-4 w-4 shrink-0 items-center justify-center border ${
+                                  selected
+                                    ? 'border-[#0A0A0A] bg-[#0A0A0A] text-[#FFFFFF]'
+                                    : 'border-[#0A0A0A]/30 bg-[#FFFFFF]'
+                                }`}
+                              >
+                                {selected && <Check className="h-3 w-3 stroke-[2.5]" />}
+                              </span>
+                              {artist.avatar_url ? (
+                                <img
+                                  src={artist.avatar_url}
+                                  alt={artist.name}
+                                  referrerPolicy="no-referrer"
+                                  onError={handleDriveImageError}
+                                  className="h-8 w-8 shrink-0 rounded-full border border-[#0A0A0A]/15 object-cover"
+                                />
+                              ) : (
+                                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#0A0A0A] text-[10px] font-semibold text-[#FFFFFF]">
+                                  {artist.name.slice(0, 2).toUpperCase()}
+                                </span>
+                              )}
+                              <span className="min-w-0">
+                                <span className="block truncate text-xs font-semibold text-[#0A0A0A]">
+                                  {artist.name}
+                                </span>
+                                <span className="block truncate text-[10px] text-[#737373]">
+                                  {artist.specialty || 'Club Artist'} · {artist.artwork_urls?.length ?? 0}{' '}
+                                  artworks
+                                  {(artist.rating_count ?? 0) > 0
+                                    ? ` · ★ ${(artist.rating_avg ?? 0).toFixed(1)} (${artist.rating_count})`
+                                    : ''}
+                                </span>
+                              </span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => setPortfolioArtist(artist)}
+                              className="inline-flex shrink-0 items-center gap-1 border border-[#0A0A0A]/25 bg-[#FFFFFF] px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-[#0A0A0A] hover:bg-[#0A0A0A] hover:text-[#FFFFFF]"
+                            >
+                              <Eye className="h-3 w-3" />
+                              <span>View Artworks</span>
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* Customization Description */}
+                <div>
+                  <label className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.08em] text-[#525252]">
+                    Describe Your Customization *
+                  </label>
+                  <textarea
+                    rows={3}
+                    maxLength={1000}
+                    value={customizationNote}
+                    onChange={(e) => setCustomizationNote(e.target.value)}
+                    placeholder="Describe custom name, colors, size, theme, message, or layout details…"
+                    className="w-full border border-[#0A0A0A]/20 bg-[#FFFFFF] px-3 py-2 text-xs text-[#0A0A0A] placeholder:text-[#737373] focus:border-[#0A0A0A] focus:outline-none"
+                  />
+                </div>
+
+                {/* Extra Charges Notice */}
+                <div className="flex items-start gap-2 border border-[#0A0A0A] bg-[#FFFFFF] px-3 py-2.5 text-[11px] text-[#0A0A0A]">
+                  <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <p className="leading-relaxed">
+                    <strong>Note:</strong> Extra customization requires extra charges. The club will
+                    confirm any additional charges based on your customization details.
+                  </p>
+                </div>
+
+                {/* Club-Enabled Reference Image Google Drive Link (Portraits / Drawings) */}
+                {allowRefImage && (
+                  <div className="space-y-2 border-t border-[#0A0A0A]/[0.12] pt-3">
+                    <label className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.08em] text-[#0A0A0A]">
+                      Reference Image for Portrait / Drawing (Google Drive Link)
+                    </label>
+                    <div className="relative">
+                      <Link2 className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#737373]" />
+                      <input
+                        type="url"
+                        value={referenceImageInput}
+                        onChange={(e) => setReferenceImageInput(e.target.value)}
+                        placeholder="https://drive.google.com/file/d/.../view"
+                        className="w-full border border-[#0A0A0A]/20 bg-[#FFFFFF] py-2 pl-8 pr-3 text-xs text-[#0A0A0A] placeholder:text-[#737373] focus:border-[#0A0A0A] focus:outline-none"
+                      />
+                    </div>
+                    <p className="text-[10px] leading-relaxed text-[#737373]">
+                      Share your Google Drive photo as <strong>Anyone with the link → Viewer</strong>{' '}
+                      so your chosen artist can draw from it.
+                    </p>
+                    {refPreviewUrl && (
+                      <div className="flex items-center gap-2.5 border border-[#0A0A0A]/15 bg-[#FFFFFF] p-2">
+                        <img
+                          src={refPreviewUrl}
+                          alt="Reference preview"
+                          referrerPolicy="no-referrer"
+                          onError={handleDriveImageError}
+                          className="h-12 w-12 shrink-0 border border-[#0A0A0A]/15 object-cover"
+                        />
+                        <span className="text-[11px] font-medium text-[#0A0A0A]">
+                          Reference image ready to attach to order
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {customError && (
+                  <div className="border border-[#0A0A0A] bg-[#FFFFFF] px-3 py-2 text-xs font-medium text-[#0A0A0A]">
+                    {customError}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Verified Customer Reviews */}
+            {product.recent_reviews && product.recent_reviews.length > 0 && (
+              <div className="mt-5 space-y-2.5 border-t border-[#0A0A0A]/[0.12] pt-4">
+                <p className="text-[10px] font-semibold uppercase tracking-[0.1em] text-[#737373]">
+                  Verified Buyer Ratings ({product.rating_count ?? product.recent_reviews.length})
+                </p>
+                <div className="space-y-2">
+                  {product.recent_reviews.map((rev) => (
+                    <div
+                      key={rev.id}
+                      className="border border-[#0A0A0A]/[0.1] bg-[#F7F7F7] px-3 py-2 text-[11px]"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-semibold text-[#0A0A0A]">{rev.reviewer_name}</span>
+                        <span className="inline-flex items-center gap-2 font-semibold text-[#0A0A0A] tabular-nums">
+                          <span className="inline-flex items-center gap-1">
+                            <Star className="h-3 w-3 fill-[#0A0A0A]" />
+                            {rev.product_rating}/5
+                          </span>
+                          {rev.artist_rating != null && rev.artist_name && (
+                            <span className="text-[#525252]">
+                              · Artist ({rev.artist_name}): ★ {rev.artist_rating}/5
+                            </span>
+                          )}
+                        </span>
+                      </div>
+                      {rev.review_comment && (
+                        <p className="mt-1 text-[#525252]">{rev.review_comment}</p>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Quantity + Monochrome Add to Bag CTA */}
@@ -349,6 +685,14 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
           </div>
         </div>
       </div>
-    </div>
+
+      <ArtistPortfolioModal
+        artist={portfolioArtist}
+        isSelected={Boolean(portfolioArtist && selectedArtistId === portfolioArtist.id)}
+        onSelectArtist={(artist) => setSelectedArtistId(artist.id)}
+        onClose={() => setPortfolioArtist(null)}
+      />
+    </div>,
+    document.body
   );
 };

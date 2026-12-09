@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { NavLink } from 'react-router-dom';
-import { Building2, ClipboardList, FolderTree, LayoutDashboard, Package, ShoppingBag, Users, X } from 'lucide-react';
+import { Building2, ClipboardList, FolderTree, LayoutDashboard, Package, Palette, ShoppingBag, Users, X } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { handleDriveImageError } from '../../utils/driveImage';
 
@@ -30,6 +30,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
       ]
     : [
         { to: '/club-admin', label: 'Club Inventory', icon: <ShoppingBag className="h-4 w-4" />, end: true },
+        { to: '/club-admin/artists', label: 'Club Artists', icon: <Palette className="h-4 w-4" /> },
         { to: '/club-admin/orders', label: 'Club Orders', icon: <ClipboardList className="h-4 w-4" /> },
       ];
 

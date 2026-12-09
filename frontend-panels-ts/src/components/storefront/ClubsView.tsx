@@ -50,7 +50,7 @@ export const ClubsView: React.FC<ClubsViewProps> = ({
           </button>
         </div>
       ) : loading ? (
-        <div className="mt-8 grid grid-cols-2 gap-3.5 sm:gap-6">
+        <div className="mt-8 grid grid-cols-2 gap-4 sm:gap-6">
           {Array.from({ length: 4 }).map((_, idx) => (
             <div
               key={idx}
@@ -66,7 +66,7 @@ export const ClubsView: React.FC<ClubsViewProps> = ({
           </p>
         </div>
       ) : (
-        <div className="mt-8 grid grid-cols-2 gap-3.5 sm:gap-6">
+        <div className="mt-8 grid grid-cols-2 gap-4 sm:gap-6">
           {clubs.map((club, index) => (
             <ClubSquareCard
               key={club.id}

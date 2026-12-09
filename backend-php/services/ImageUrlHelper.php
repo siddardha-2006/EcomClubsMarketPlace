@@ -45,6 +45,49 @@ function normalizeExternalImageUrl(string $rawUrl): string
     return $trimmed;
 }
 
+/**
+ * Normalizes a JSON/comma/newline/array list of external or Google Drive image URLs.
+ *
+ * @return string[]
+ */
+function normalizeImageUrlList(
+    mixed $rawInput,
+    bool $required = false,
+    int $max = 10,
+    string $emptyMessage = 'At least one Google Drive or HTTPS image link is required.'
+): array {
+    $rawList = [];
+
+    if (is_string($rawInput)) {
+        $decoded = json_decode($rawInput, true);
+        $rawList = is_array($decoded) ? $decoded : (preg_split('/[\r\n,]+/', $rawInput) ?: []);
+    } elseif (is_array($rawInput)) {
+        $rawList = $rawInput;
+    }
+
+    $normalized = [];
+    foreach ($rawList as $raw) {
+        $url = trim((string) $raw);
+        if ($url === '') {
+            continue;
+        }
+        $cleanUrl = normalizeExternalImageUrl($url);
+        if (!in_array($cleanUrl, $normalized, true)) {
+            $normalized[] = $cleanUrl;
+        }
+    }
+
+    if ($required && count($normalized) === 0) {
+        jsonError($emptyMessage, 422);
+    }
+
+    if (count($normalized) > $max) {
+        jsonError("You can attach at most {$max} images.", 422);
+    }
+
+    return $normalized;
+}
+
 function extractGoogleDriveFileIdFromParts(string $path, string $query): ?string
 {
     if (preg_match('#/file/d/([a-zA-Z0-9_-]{10,})#', $path, $matches)) {

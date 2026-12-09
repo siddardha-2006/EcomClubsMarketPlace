@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../../services/OrderService.php';
+require_once __DIR__ . '/../../services/ImageUrlHelper.php';
 
 $auth = requireAuth(['customer']);
 $pdo = getDbConnection();
@@ -17,7 +18,7 @@ match ($method) {
 
 function listCustomerOrders(PDO $pdo, string $userId): never
 {
-    $orders = OrderService::fetchOrders($pdo, 'WHERE o.user_id = :user_id', [':user_id' => $userId]);
+    $orders = OrderService::fetchOrders($pdo, 'WHERE o.user_id = :user_id', [':user_id' => $userId], true);
     jsonResponse(true, ['orders' => $orders]);
 }
 
@@ -49,8 +50,10 @@ function placeCustomerOrders(PDO $pdo, array $auth): never
         jsonError('A valid 10-digit mobile number is mandatory for calling during delivery.', 422);
     }
 
-    // Aggregate quantities by product_id
+    // Preserve line items (allowing multiple customized variants of the same product)
+    // while aggregating total requested quantity per product_id for stock locking.
     $requestedQuantities = [];
+    $lineItems = [];
     foreach ($itemsInput as $entry) {
         if (!is_array($entry)) {
             continue;
@@ -60,10 +63,31 @@ function placeCustomerOrders(PDO $pdo, array $auth): never
         if (!isValidUuid($pid) || $qty <= 0) {
             jsonError('Each order item must have a valid product_id and positive quantity.', 422);
         }
+
+        $artistIdRaw = trim((string) ($entry['artist_id'] ?? ''));
+        if ($artistIdRaw !== '' && !isValidUuid($artistIdRaw)) {
+            jsonError('Invalid artist selection for order item.', 422);
+        }
+
+        $customizationNote = trim((string) ($entry['customization_note'] ?? ''));
+        if (strlen($customizationNote) > 1000) {
+            jsonError('Customization description cannot exceed 1000 characters.', 422);
+        }
+
+        $refImageRaw = trim((string) ($entry['reference_image_url'] ?? ''));
+        $referenceImageUrl = $refImageRaw !== '' ? normalizeExternalImageUrl($refImageRaw) : null;
+
         $requestedQuantities[$pid] = ($requestedQuantities[$pid] ?? 0) + $qty;
+        $lineItems[] = [
+            'product_id' => $pid,
+            'quantity' => $qty,
+            'artist_id' => $artistIdRaw !== '' ? $artistIdRaw : null,
+            'customization_note' => $customizationNote,
+            'reference_image_url' => $referenceImageUrl,
+        ];
     }
 
-    if (count($requestedQuantities) === 0) {
+    if (count($lineItems) === 0) {
         jsonError('No valid items found in order request.', 422);
     }
 
@@ -78,7 +102,8 @@ function placeCustomerOrders(PDO $pdo, array $auth): never
 
         $placeholders = implode(',', array_fill(0, count($productIds), '?'));
         $prodStmt = $pdo->prepare(
-            "SELECT p.id, p.club_id, p.title, p.price, p.stock_quantity, p.status, p.thumbnail_url, c.is_active AS club_active
+            "SELECT p.id, p.club_id, p.title, p.price, p.stock_quantity, p.status, p.thumbnail_url,
+                    p.is_customizable, p.allow_reference_image, c.is_active AS club_active
              FROM products p
              INNER JOIN clubs c ON c.id = p.club_id
              WHERE p.id IN ({$placeholders})
@@ -92,8 +117,21 @@ function placeCustomerOrders(PDO $pdo, array $auth): never
             $productsById[(string) $row['id']] = $row;
         }
 
-        $groupedByClub = [];
-        foreach ($requestedQuantities as $pid => $qty) {
+        // Fetch active assigned artists per customizable product
+        $artistsByProduct = [];
+        $artistStmt = $pdo->prepare(
+            "SELECT pa.product_id::text AS product_id, a.id::text AS artist_id, a.name
+             FROM product_artists pa
+             INNER JOIN artists a ON a.id = pa.artist_id
+             WHERE pa.product_id IN ({$placeholders})
+               AND a.is_active = TRUE"
+        );
+        $artistStmt->execute($productIds);
+        foreach ($artistStmt->fetchAll() as $arow) {
+            $artistsByProduct[(string) $arow['product_id']][(string) $arow['artist_id']] = (string) $arow['name'];
+        }
+
+        foreach ($requestedQuantities as $pid => $totalQty) {
             if (!isset($productsById[$pid])) {
                 throw new InvalidArgumentException('One or more products are no longer available.');
             }
@@ -101,32 +139,83 @@ function placeCustomerOrders(PDO $pdo, array $auth): never
             if (!$prod['club_active'] || $prod['status'] !== 'published') {
                 throw new InvalidArgumentException("\"{$prod['title']}\" is no longer available for purchase.");
             }
-            if ((int) $prod['stock_quantity'] < $qty) {
+            if ((int) $prod['stock_quantity'] < $totalQty) {
                 throw new InvalidArgumentException(
                     "Insufficient stock for \"{$prod['title']}\" ({$prod['stock_quantity']} available)."
                 );
+            }
+        }
+
+        $groupedByClub = [];
+        foreach ($lineItems as $entry) {
+            $pid = $entry['product_id'];
+            $prod = $productsById[$pid];
+            $isCustomizable = (bool) ($prod['is_customizable'] ?? false);
+            $allowRefImage = (bool) ($prod['allow_reference_image'] ?? false);
+
+            $chosenArtistId = null;
+            $chosenArtistName = '';
+            $customizationNote = '';
+            $referenceImageUrl = null;
+
+            if ($isCustomizable) {
+                $availableArtists = $artistsByProduct[$pid] ?? [];
+                if (count($availableArtists) > 0) {
+                    if ($entry['artist_id'] === null || !isset($availableArtists[$entry['artist_id']])) {
+                        throw new InvalidArgumentException(
+                            "Please choose an artist for \"{$prod['title']}\"."
+                        );
+                    }
+                    $chosenArtistId = $entry['artist_id'];
+                    $chosenArtistName = $availableArtists[$chosenArtistId];
+                }
+
+                $customizationNote = $entry['customization_note'];
+                if ($customizationNote === '') {
+                    throw new InvalidArgumentException(
+                        "Please describe the customization you want for \"{$prod['title']}\"."
+                    );
+                }
+
+                if ($entry['reference_image_url'] !== null) {
+                    if (!$allowRefImage) {
+                        throw new InvalidArgumentException(
+                            "Reference image links are not enabled for \"{$prod['title']}\"."
+                        );
+                    }
+                    $referenceImageUrl = $entry['reference_image_url'];
+                }
             }
 
             $cid = (string) $prod['club_id'];
             $groupedByClub[$cid][] = [
                 'product' => $prod,
-                'quantity' => $qty,
+                'quantity' => $entry['quantity'],
+                'artist_id' => $chosenArtistId,
+                'artist_name' => $chosenArtistName,
+                'customization_note' => $customizationNote,
+                'reference_image_url' => $referenceImageUrl,
             ];
         }
 
         $insertOrder = $pdo->prepare(
             'INSERT INTO orders (
                 order_number, user_id, club_id, delivery_type, status, total_amount,
-                shipping_address, contact_phone, campus_pickup_note
+                shipping_address, contact_phone, campus_pickup_note, delivery_code
              ) VALUES (
                 :order_number, :user_id, :club_id, :delivery_type, \'placed\', :total_amount,
-                :shipping_address, :contact_phone, :campus_pickup_note
+                :shipping_address, :contact_phone, :campus_pickup_note, :delivery_code
              ) RETURNING id'
         );
 
         $insertItem = $pdo->prepare(
-            'INSERT INTO order_items (order_id, product_id, product_title, thumbnail_url, unit_price, quantity)
-             VALUES (:order_id, :product_id, :product_title, :thumbnail_url, :unit_price, :quantity)'
+            'INSERT INTO order_items (
+                order_id, product_id, product_title, thumbnail_url, unit_price, quantity,
+                artist_id, artist_name, customization_note, reference_image_url
+             ) VALUES (
+                :order_id, :product_id, :product_title, :thumbnail_url, :unit_price, :quantity,
+                :artist_id, :artist_name, :customization_note, :reference_image_url
+             )'
         );
 
         $decrementStock = $pdo->prepare(
@@ -148,6 +237,7 @@ function placeCustomerOrders(PDO $pdo, array $auth): never
                 ':shipping_address' => $deliveryType === 'outside_campus' ? $shippingAddress : '',
                 ':contact_phone' => $contactPhone,
                 ':campus_pickup_note' => $deliveryType === 'in_campus' ? $campusPickupNote : '',
+                ':delivery_code' => OrderService::generateDeliveryCode(),
             ]);
             $orderId = (string) $insertOrder->fetchColumn();
             $createdOrderIds[] = $orderId;
@@ -161,12 +251,19 @@ function placeCustomerOrders(PDO $pdo, array $auth): never
                     ':thumbnail_url' => $prod['thumbnail_url'],
                     ':unit_price' => number_format((float) $prod['price'], 2, '.', ''),
                     ':quantity' => $ci['quantity'],
-                ]);
-                $decrementStock->execute([
-                    ':qty' => $ci['quantity'],
-                    ':id' => $prod['id'],
+                    ':artist_id' => $ci['artist_id'],
+                    ':artist_name' => $ci['artist_name'],
+                    ':customization_note' => $ci['customization_note'],
+                    ':reference_image_url' => $ci['reference_image_url'],
                 ]);
             }
+        }
+
+        foreach ($requestedQuantities as $pid => $totalQty) {
+            $decrementStock->execute([
+                ':qty' => $totalQty,
+                ':id' => $pid,
+            ]);
         }
 
         $pdo->commit();
@@ -187,7 +284,8 @@ function placeCustomerOrders(PDO $pdo, array $auth): never
     $createdOrders = OrderService::fetchOrders(
         $pdo,
         "WHERE o.user_id = ? AND o.id IN ({$placeholders})",
-        array_merge([$userId], $createdOrderIds)
+        array_merge([$userId], $createdOrderIds),
+        true
     );
 
     jsonResponse(true, ['orders' => $createdOrders], 'Order placed successfully.', 201);
@@ -264,7 +362,8 @@ function updateCustomerDeliveryDetails(PDO $pdo, array $auth): never
     $updated = OrderService::fetchOrders(
         $pdo,
         'WHERE o.id = :id AND o.user_id = :user_id',
-        [':id' => $orderId, ':user_id' => $userId]
+        [':id' => $orderId, ':user_id' => $userId],
+        true
     );
 
     jsonResponse(true, ['order' => $updated[0] ?? null], 'Delivery details updated.');

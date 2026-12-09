@@ -80,6 +80,7 @@ SELECT json_build_object(
                    p.title,
                    p.slug,
                    p.description,
+                   p.original_price::float8 AS original_price,
                    p.price::float8 AS price,
                    p.stock_quantity::int AS stock_quantity,
                    p.status,
@@ -90,6 +91,47 @@ SELECT json_build_object(
                    END AS image_urls,
                    p.is_spotlight,
                    p.is_highlighted,
+                   p.is_customizable,
+                   p.allow_reference_image,
+                   COALESCE((SELECT ROUND(AVG(ir.product_rating)::numeric, 1)::float8 FROM item_ratings ir WHERE ir.product_id = p.id), 0) AS rating_avg,
+                   (SELECT COUNT(*)::int FROM item_ratings ir WHERE ir.product_id = p.id) AS rating_count,
+                   COALESCE((
+                       SELECT json_agg(row_to_json(rev_rows))
+                       FROM (
+                           SELECT ir.id::text AS id,
+                                  ir.product_rating::int AS product_rating,
+                                  ir.artist_rating::int AS artist_rating,
+                                  COALESCE(oi.artist_name, '') AS artist_name,
+                                  ir.review_comment,
+                                  u.full_name AS reviewer_name,
+                                  ir.updated_at AS created_at
+                           FROM item_ratings ir
+                           INNER JOIN order_items oi ON oi.id = ir.order_item_id
+                           INNER JOIN users u ON u.id = ir.user_id
+                           WHERE ir.product_id = p.id
+                           ORDER BY ir.updated_at DESC
+                           LIMIT 5
+                       ) AS rev_rows
+                   ), '[]'::json) AS recent_reviews,
+                   COALESCE((
+                       SELECT json_agg(row_to_json(artist_rows))
+                       FROM (
+                           SELECT a.id::text AS id,
+                                  a.club_id::text AS club_id,
+                                  a.name,
+                                  a.specialty,
+                                  a.bio,
+                                  a.avatar_url,
+                                  a.artwork_urls,
+                                  COALESCE((SELECT ROUND(AVG(ir2.artist_rating)::numeric, 1)::float8 FROM item_ratings ir2 WHERE ir2.artist_id = a.id AND ir2.artist_rating IS NOT NULL), 0) AS rating_avg,
+                                  (SELECT COUNT(*)::int FROM item_ratings ir2 WHERE ir2.artist_id = a.id AND ir2.artist_rating IS NOT NULL) AS rating_count
+                           FROM product_artists pa
+                           INNER JOIN artists a ON a.id = pa.artist_id
+                           WHERE pa.product_id = p.id
+                             AND a.is_active = TRUE
+                           ORDER BY a.name ASC
+                       ) AS artist_rows
+                   ), '[]'::json) AS artists,
                    NULL::text AS created_by,
                    p.created_at,
                    p.updated_at
@@ -99,12 +141,41 @@ SELECT json_build_object(
             {$whereClause}
             ORDER BY p.created_at DESC
         ) AS prod_rows
+    ), '[]'::json),
+    'artists', COALESCE((
+        SELECT json_agg(row_to_json(dir_artist_rows))
+        FROM (
+            SELECT a.id::text AS id,
+                   a.club_id::text AS club_id,
+                   c.name AS club_name,
+                   c.slug AS club_slug,
+                   a.name,
+                   a.specialty,
+                   a.bio,
+                   a.avatar_url,
+                   a.artwork_urls,
+                   COALESCE((SELECT ROUND(AVG(ir3.artist_rating)::numeric, 1)::float8 FROM item_ratings ir3 WHERE ir3.artist_id = a.id AND ir3.artist_rating IS NOT NULL), 0) AS rating_avg,
+                   (SELECT COUNT(*)::int FROM item_ratings ir3 WHERE ir3.artist_id = a.id AND ir3.artist_rating IS NOT NULL) AS rating_count,
+                   COALESCE((
+                       SELECT json_agg(p2.id::text ORDER BY p2.created_at DESC)
+                       FROM product_artists pa2
+                       INNER JOIN products p2 ON p2.id = pa2.product_id
+                       WHERE pa2.artist_id = a.id
+                         AND p2.status = 'published'
+                         AND p2.is_customizable = TRUE
+                   ), '[]'::json) AS product_ids
+            FROM artists a
+            INNER JOIN clubs c ON c.id = a.club_id
+            WHERE a.is_active = TRUE
+              AND c.is_active = TRUE
+            ORDER BY a.name ASC
+        ) AS dir_artist_rows
     ), '[]'::json)
 )::text AS payload";
 
 $stmt = $pdo->prepare($sql);
 $stmt->execute($params);
-$payloadJson = (string) ($stmt->fetchColumn() ?: '{"clubs":[],"categories":[],"products":[]}');
+$payloadJson = (string) ($stmt->fetchColumn() ?: '{"clubs":[],"categories":[],"products":[],"artists":[]}');
 $etag = '"' . md5($payloadJson) . '"';
 
 header('ETag: ' . $etag);

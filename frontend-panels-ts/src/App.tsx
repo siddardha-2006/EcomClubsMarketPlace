@@ -4,6 +4,7 @@ import { ProtectedRoute } from './components/common/ProtectedRoute';
 import { AuthProvider } from './context/AuthContext';
 import { Login } from './pages/Login';
 import { Storefront } from './pages/Storefront';
+import { ClubArtists } from './pages/club-admin/ClubArtists';
 import { ClubOrders } from './pages/club-admin/ClubOrders';
 import { ClubProducts } from './pages/club-admin/ClubProducts';
 import { AllProducts } from './pages/super-admin/AllProducts';
@@ -84,6 +85,14 @@ export const App: React.FC = () => {
                 element={
                   <ProtectedRoute allowedRoles={['club_admin']}>
                     <ClubProducts />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/club-admin/artists"
+                element={
+                  <ProtectedRoute allowedRoles={['club_admin']}>
+                    <ClubArtists />
                   </ProtectedRoute>
                 }
               />

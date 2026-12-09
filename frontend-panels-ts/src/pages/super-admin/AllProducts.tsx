@@ -18,6 +18,7 @@ export const AllProducts: React.FC = () => {
 
   const [clubFilter, setClubFilter] = useState<string>('');
   const [categoryFilter, setCategoryFilter] = useState<string>('');
+  const [customizableFilter, setCustomizableFilter] = useState<'true' | 'false' | ''>('');
   const [statusFilter, setStatusFilter] = useState<ProductStatus | ''>('');
   const [placementFilter, setPlacementFilter] = useState<PlacementFilter>('');
   const [search, setSearch] = useState<string>('');
@@ -51,6 +52,7 @@ export const AllProducts: React.FC = () => {
         category_id: categoryFilter || undefined,
         status: statusFilter,
         placement: placementFilter,
+        is_customizable: customizableFilter,
         search,
       });
       setProducts(res.products);
@@ -59,7 +61,7 @@ export const AllProducts: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [clubFilter, categoryFilter, statusFilter, placementFilter, search]);
+  }, [clubFilter, categoryFilter, customizableFilter, statusFilter, placementFilter, search]);
 
   useEffect(() => {
     if (!search.trim()) {
@@ -175,7 +177,7 @@ export const AllProducts: React.FC = () => {
 
         {/* Filter & Action Bar */}
         <div className="flex flex-col gap-3 rounded-xl border border-border-gray bg-white p-4 shadow-sm lg:flex-row lg:items-center lg:justify-between">
-          <div className="grid flex-1 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          <div className="grid flex-1 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-6">
             <div className="relative">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-slate" />
               <input
@@ -211,6 +213,16 @@ export const AllProducts: React.FC = () => {
                   {cat.name}
                 </option>
               ))}
+            </select>
+
+            <select
+              value={customizableFilter}
+              onChange={(e) => setCustomizableFilter(e.target.value as 'true' | 'false' | '')}
+              className="w-full rounded-lg border border-border-gray bg-white px-3 py-2 text-sm text-charcoal focus:border-maroon focus:outline-none focus:ring-2 focus:ring-maroon/20"
+            >
+              <option value="">All Types</option>
+              <option value="true">Customizable</option>
+              <option value="false">Non-Customizable</option>
             </select>
 
             <select
